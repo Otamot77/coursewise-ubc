@@ -66,3 +66,5 @@ test('instructor distributions render actual SVG bars on a shared percent scale'
 });
 
 test('partial counts retain two distinct theme colors in their hatch',()=>{const svg=gradeDistributionSvg(rows);assert.match(svg,/id="cw-partial-bar"[^>]*><rect[^>]*fill="var\(--accent-soft\)"\/><rect[^>]*fill="var\(--accent\)"\/>/);});
+
+test('grouped instructor chart uses adjacent bars and a common axis, without inventing unavailable bins',async()=>{const {groupedInstructorDistributionSvg}=await import('../lib/charts.mjs');const a={name:'A',percentages:[0,0,0,0,10,11,12,10,14,22,21]},b={name:'B',percentages:[15,10,8,8,10,10,10,11,11,4,3]};const svg=groupedInstructorDistributionSvg([a,b]);assert.equal((svg.match(/class="grouped-grade-bar"/g)||[]).length,22);assert.equal((svg.match(/<svg/g)||[]).length,1);assert.match(svg,/fill="var\(--compare-a\)"/);assert.match(svg,/fill="var\(--compare-b\)"/);assert.match(svg,/>25%<\/text>/);assert.equal((groupedInstructorDistributionSvg([a,{name:'B',percentages:null}]).match(/class="grouped-grade-bar"/g)||[]).length,11);assert.match(groupedInstructorDistributionSvg([a,{name:'B',percentages:null}]),/not plotted as zero/)});
