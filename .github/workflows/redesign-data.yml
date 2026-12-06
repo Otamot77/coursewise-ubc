@@ -9,6 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -24,9 +26,13 @@ jobs:
       - run: npm test
       - run: npm run test:data
       - name: Install browser test runner
-        run: npm install --no-save --package-lock=false playwright@1.56.1 && npx playwright install --with-deps chromium
+        run: npm install --no-save --package-lock=false playwright@1.56.1 && npx playwright install --with-deps chromium webkit firefox
       - name: Desktop and mobile browser smoke tests
         run: node scripts/preview-smoke.mjs
+      - name: WebKit and Firefox mobile interaction checks
+        run: node scripts/mobile-cross-browser.mjs
+      - name: Compare backend startup and API performance
+        run: node scripts/benchmark-backend.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
