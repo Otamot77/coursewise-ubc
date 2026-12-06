@@ -16,3 +16,5 @@ preview-screenshots/
 /data/shards/
 /data/shard-manifest.json
 /data/catalog.json.gz
+
+/public/*.html

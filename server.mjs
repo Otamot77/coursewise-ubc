@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { validApiPath } from './lib/grades.mjs';
 import { makeCatalog, shardFor, SHARDS } from './data-index.mjs';
+import { renderInitialPage } from './page-shell.mjs';
 import { findCourseMatches, autocompleteCourses } from './lib/course-search.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -68,27 +69,6 @@ function getLocalProfile(key,res){
  const started=performance.now(),data=readGzip(path.join(dataRoot,'shards',id+'.json.gz'));
  if(shardCache.size>=8)shardCache.delete(shardCache.keys().next().value);
  shardCache.set(id,data);addTiming(res,'shard',started);return data[key];
-}
-
-const INITIAL_ROUTES = Object.freeze({ '/': 'home', '/my-classes': 'classes', '/explore': 'explore', '/course': 'course', '/gpa': 'gpa', '/data': 'data' });
-
-/** Mark the correct page active in the HTML response, before the browser loads JS.
- * All other pages receive the native hidden attribute, preventing a flash of Home.
- * The client router still keeps navigation states up-to-date after initialization.
- */
-function renderInitialPage(html, pathname) {
-  const active = INITIAL_ROUTES[pathname] ?? 'home';
-  return html.replace(/<section\b[^>]*\bdata-page="([^"]+)"[^>]*>/g, (tag, pageName) => {
-    if (!Object.values(INITIAL_ROUTES).includes(pageName)) return tag;
-    const reset = tag
-      .replace(/\s+hidden(?=\s|>)/g, '')
-      .replace(/\bclass="([^"]*)"/, (_, cls) => {
-        const classes = cls.split(/\s+/).filter(c => c && c !== 'is-active');
-        if (pageName === active) classes.push('is-active');
-        return `class="${classes.join(' ')}"`;
-      });
-    return pageName === active ? reset : reset.replace(/>$/, ' hidden>');
-  });
 }
 
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };

@@ -5,6 +5,7 @@ import { createWriteStream } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { SHARDS, shardFor, makeCatalog } from '../data-index.mjs';
+import { INITIAL_ROUTES, renderInitialPage } from '../page-shell.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +70,12 @@ for(const file of publicFiles){
  await mkdir(path.dirname(dest),{recursive:true});
  await copyFile(path.join(root,file),dest);
 }
-console.log('Prepared '+publicFiles.length+' static client assets for CDN delivery.');
+const shell=await readFile(path.join(root,'index.html'),'utf8');
+for(const route of Object.keys(INITIAL_ROUTES)){
+ const name=route==='/'?'index.html':route.slice(1)+'.html';
+ await writeFile(path.join(root,'public',name),renderInitialPage(shell,route));
+}
+console.log('Prepared '+publicFiles.length+' static client assets and '+Object.keys(INITIAL_ROUTES).length+' static page shells for CDN delivery.');
 
 /* Generate a small searchable catalog and private course shards. The original
    imported archive remains the canonical build input, not a runtime dependency. */
