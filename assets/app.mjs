@@ -44,9 +44,9 @@ function applyWorkspaceView(){
 }
 function navigateView(kind,view){
  if(!viewOptions[kind].includes(view))return;
- if(currentView(kind)!==view)history.pushState(null,'',viewHref(kind,view));
+ if(currentView(kind)!==view){history.pushState(null,'',viewHref(kind,view));if(kind==='course'&&detailedCourse){const state=instructorSelections.get(courseKey(detailedCourse));if(state){state.reportName=null;state.reportTerm='all'}}}
  if(kind==='course')renderDedicated();else applyWorkspaceView();
- document.querySelector('[data-'+(kind==='course'?'course':'workspace')+'-view="'+view+'"]')?.focus({preventScroll:true});
+ document.querySelector('.view-tabs [data-'+(kind==='course'?'course':'workspace')+'-view="'+view+'"]')?.focus({preventScroll:true});
  window.scrollTo({top:0,behavior:'instant'});
 }
 document.addEventListener('click',e=>{
@@ -56,7 +56,15 @@ document.addEventListener('click',e=>{
  if(link.dataset.courseView&&page==='course')navigateView('course',link.dataset.courseView);
  if(link.dataset.workspaceView&&page==='classes')navigateView('classes',link.dataset.workspaceView);
 });
-window.addEventListener('popstate',()=>{if(page==='course')renderDedicated();if(page==='classes')applyWorkspaceView()});
+window.addEventListener('popstate',()=>{
+ if(page==='course'){
+  const state=detailedCourse&&instructorSelections.get(courseKey(detailedCourse));
+  const name=new URLSearchParams(location.search).get('instructor');
+  if(state&&state.reportName!==name){state.reportName=name;state.reportTerm='all'}
+  renderDedicated();
+ }
+ if(page==='classes')applyWorkspaceView();
+});
 const compactCharts=()=>matchMedia('(max-width: 700px)').matches;
 const courseUrl = c => `/course?${new URLSearchParams({campus:c.campus,subject:c.subject,course:c.course})}`;
 const STORAGE_KEY = 'coursewise:schedule:v1';
@@ -363,7 +371,7 @@ function renderInstructorSectionReport(profile, key, state) {
   const report = instructorReport(profile, state.reportName, state.reportTerm || 'all');
   if (!report) return '<p class="notice-text">This educator does not have section records in the requested term.</p>';
   const aggregate = aggregateDistributions(report.rows);
-  const dist = aggregate ? gradeDistributionSvg(aggregate.bins, `${report.name}: published student counts by grade range`) : '<p class="notice-text">No grade distribution for these sections.</p>';
+  const dist = aggregate ? gradeDistributionSvg(aggregate.bins, `${report.name}: published student counts by grade range`,{compact:compactCharts()}) : '<p class="notice-text">No grade distribution for these sections.</p>';
   const termOptions = report.terms.map(t=>`<option value="${escapeHTML(t)}" ${t===state.reportTerm?'selected':''}>${escapeHTML(t)}</option>`).join('');
   const partial = !aggregate?.fullyPublished;
   const rows = report.rows.map(row => {
@@ -418,6 +426,7 @@ function renderInstructorComparison(profile, key) {
     : '<p class="notice-text">No complete grade-band counts for these sections. The section means can still be viewed below.</p>';
   const featureMarkup=featured?`<div class="instructor-feature" id="instructor-featured"><div class="inspector-title"><h4>${escapeHTML(featured.name)}</h4><button class="text-button" type="button" data-instructor-report="${escapeHTML(key)}" data-instructor-name="${escapeHTML(featured.name)}">Section history →</button></div><div class="inspector-metric"><strong>${fmtPercent(featured.average)}</strong>${gpaNote(featured.average)}<span class="inspector-delta">${fmtDelta(featured.difference)} vs. course</span></div><p class="inspector-sample">${fmtCount(featured.distribution.total)} grades · ${featured.graded}/${featured.sections} sections · ${escapeHTML(featured.latest||'—')}</p>${featuredChart}<p class="inspector-sample">${featured.distribution.sections} complete distributions · ${featured.method.startsWith('student')?'student-weighted mean':'section-weighted mean'}${featured.shared?' · '+featured.shared+' shared sections':''}</p>${results.truncated?'<p class="data-warning">Only the latest 120 sections are retained.</p>':''}</div>`:'';
   const report = renderInstructorSectionReport(profile,key,state);
+  if(report&&state.reportName)return `<section class="instructor-panel instructor-history-view" id="instructor-comparison" aria-label="Instructor section history">${report}</section>`;
   const comparisons=active.length?`<div class="instructor-compare-grid">${active.map((group,index)=>`<article class="instructor-compare-card"><strong><span class="compare-swatch series-${index}"></span>${escapeHTML(group.name)}</strong><div class="inspector-metric"><b>${fmtPercent(group.average)}</b>${gpaNote(group.average)}</div><small>${fmtCount(group.distribution.total)} grades · ${group.distribution.sections}/${group.sections} complete sections</small><button type="button" class="text-button" data-instructor-report="${escapeHTML(key)}" data-instructor-name="${escapeHTML(group.name)}">History →</button></article>`).join('')}</div><div class="grouped-comparison-plot">${groupedInstructorDistributionSvg(active.map(g=>({name:g.name,percentages:g.distribution.percentages,counts:g.distribution.counts})),{compact:compactCharts()})}</div>`:'';
   return `<section class="instructor-panel" id="instructor-comparison" aria-labelledby="instructor-title"><div class="instructor-head"><h3 id="instructor-title">Instructors</h3><div class="instructor-controls"><select aria-label="Period" data-instructor-period="${escapeHTML(key)}"><option value="recent" ${state.period==='recent'?'selected':''}>Last 5 years</option><option value="all" ${state.period==='all'?'selected':''}>All years</option>${termOpts}</select><select aria-label="Sort instructors" data-instructor-sort="${escapeHTML(key)}"><option value="sections" ${state.sort==='sections'?'selected':''}>Most sections</option><option value="mean" ${state.sort==='mean'?'selected':''}>Highest mean</option><option value="latest" ${state.sort==='latest'?'selected':''}>Latest</option><option value="name" ${state.sort==='name'?'selected':''}>Name A–Z</option></select></div></div>
     <div class="instructor-workbench"><div class="instructor-roster"><div class="roster-search"><input type="search" aria-label="Find instructor" data-instructor-query="${escapeHTML(key)}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/><span>${filtered.length} instructors</span></div>${table}${filtered.length>4&&!state.query?`<button type="button" class="roster-more text-button" data-instructor-more="${escapeHTML(key)}">${state.showAll?'Show fewer instructors':`All ${filtered.length} instructors ↓`}</button>`:""}<p class="roster-help">Select a name or check two to compare.</p></div><div class="instructor-inspector" id="selected-instructor-comparison">${state.showCompare&&active.length===2?`<div class="inspector-title"><h4>Comparison</h4><button type="button" class="text-button" data-instructor-toggle-compare="${escapeHTML(key)}">Clear</button></div>${comparisons}`:featureMarkup}</div></div>
@@ -466,7 +475,7 @@ function renderCourse(c, standalone = false) {
     ${currentView("course")==="history"?`${renderCourseTrend(profile)}
     <section class="historical-stat-summary" id="more-historical-stats" aria-label="Historical course-average extremes"><div class="section-stats-title"><h4>Highest and lowest course-term averages</h4><span>Across published academic sessions</span></div><div class="secondary-stat-grid"><div><span>Highest course-term mean</span><strong>${fmtPercent(profile?.high)}</strong>${gpaNote(profile?.high)}</div><div><span>Lowest course-term mean</span><strong>${fmtPercent(profile?.low)}</strong>${gpaNote(profile?.low)}</div></div></section>
     ${warnings}${related}
-    <details class="detail-collapse"><summary>Historical sections (up to 20 shown)</summary>${sectionTable}<p class="detail-copy">Historical section identifiers and teaching assignments may differ today.</p></details>
+    <details class="detail-collapse" open><summary>Historical sections (up to 20 shown)</summary>${sectionTable}<p class="detail-copy">Historical section identifiers and teaching assignments may differ today.</p></details>
     <details class="detail-collapse"><summary>Recorded teaching team</summary><div class="educator-list">${teaching}</div></details>
     <p class="detail-copy">Data source: ${escapeHTML(profile?.source?.stats||'unavailable')}. ${profile?.coverage?.yearsessions??0} terms with published averages. Suppressed grade bins are never estimated. <a href="${UBC_GPA_SOURCE}" target="_blank" rel="noopener noreferrer">UBC 4.33 conversion source ↗</a>.</p>`:""}
   </div>`;
@@ -983,7 +992,7 @@ $('courseView').addEventListener('click',e=>{
       const current=$('courseView').querySelector('#instructor-comparison');
       if (current) current.outerHTML=renderInstructorComparison(profiles.get(key),key);
       const url=new URLSearchParams({campus:detailedCourse.campus,subject:detailedCourse.subject,course:detailedCourse.course,instructor:report.name});
-      window.history?.replaceState?.(null,'',`/course?${url}#instructor-report`);
+      window.history?.pushState?.(null,'',`/course?${url}#instructor-report`);
       $('courseView').querySelector('#instructor-report')?.scrollIntoView?.({behavior:'smooth',block:'start'});
     }
     return;
@@ -991,7 +1000,7 @@ $('courseView').addEventListener('click',e=>{
   const closeReport = e.target.closest('[data-instructor-close]')?.dataset.instructorClose;
   if (closeReport && detailedCourse && closeReport===courseKey(detailedCourse)) {
     const state=instructorSelections.get(closeReport);
-    if(state){state.reportName=null;state.reportTerm='all';const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(closeReport),closeReport);window.history?.replaceState?.(null,'',courseUrl(detailedCourse)+'#instructor-comparison');}
+    if(state){state.reportName=null;state.reportTerm='all';const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(closeReport),closeReport);window.history?.replaceState?.(null,'',courseUrl(detailedCourse));}
     return;
   }
   const toggleCompare = e.target.closest('[data-instructor-toggle-compare]')?.dataset.instructorToggleCompare;
@@ -1136,7 +1145,7 @@ function renderPlanner() {
   $('semesterGlance').hidden=false;
   const target = validGrade(plannerSettings.target) ? plannerSettings.target : 80;
   $('plannerTarget').value = String(target);
-  if(!courses.length){$('glanceTarget').innerHTML=gpaNote(target);$('glancePlanned').textContent='—';$('glanceBaseline').textContent='—';return;}
+  if(!courses.length){$('glanceTarget').innerHTML=gpaNote(target);$('glancePlanned').textContent='—';$('glanceBaseline').textContent='—';$('semesterProgress').textContent='';return;}
   const models = planModels();
   const plan = calculateGradePlan(models, target);
   $('glanceTarget').innerHTML=gpaNote(target);$('glancePlanned').innerHTML=fmtPlanner(plan.achieved)+gpaNote(plan.achieved,true);$('glanceBaseline').innerHTML=fmtPlanner(plan.baseline)+gpaNote(plan.baseline,true);
@@ -1147,17 +1156,18 @@ function renderPlanner() {
   $('plannerPercentile').textContent = plan.feasibleCommon ? fmtStanding(plan.percentile) : '—';
   $('plannerAchieved').innerHTML=fmtPlanner(plan.achieved)+gpaNote(plan.achieved,true);
   const delta = plan.achieved == null ? null : plan.achieved - target;
+  $('semesterProgress').textContent=delta==null?'Enter planned grades to assess your target.':delta>=-0.05?'Your planned grades meet your semester target.':`Your planned grades are ${Math.abs(delta).toFixed(1)}% below your target.`;
   $('plannerGap').textContent = delta == null ? 'Fix missing-data course grades to complete your scenario'
     : Math.abs(delta) < 0.05 ? 'Meets the target (approximate)' : `${Math.abs(delta).toFixed(1)} percentage points ${delta > 0 ? 'above' : 'below'} target`;
   const messages = [];
-  if (models.some(x => x.dataPending)) messages.push('Historical records are still loading. Percentile results will appear when available.');
+  if (models.some(x => x.dataPending)) messages.push('Loading historical records…');
   if (plan.status === 'missing') messages.push(`No defensible common-percentile estimate: ${plan.missing.length} unplanned course(s) lack a complete published grade distribution. Set an assumed grade for those courses to see a partial historical benchmark for the rest.`);
   if (plan.status === 'impossible') messages.push('With your fixed grades, the target is mathematically impossible: unlocked courses would need a weighted average outside 0–100%.');
   if (plan.status === 'outside-common') messages.push('A common percentile across every unlocked course cannot reach this target from the published bins. You can still explore different grades by fixing individual courses.');
-  if (plan.status === 'all-fixed') messages.push('All courses have fixed grades. This displays your calculated semester average; no percentile benchmark is inferred for the whole semester.');
-  if (plan.feasibleCommon) messages.push(`Estimated standing within each unlocked course; not a semester ranking or probability.`);
+  if (plan.status === 'all-fixed') messages.push('All grades are fixed. A common-percentile estimate is not needed.');
+  if (plan.feasibleCommon) messages.push(`Estimated standing in each unlocked course, not a semester ranking or probability.`);
   if (models.some(x => x.distribution?.yearLag >= 5)) messages.push('Some available grade distributions are five or more academic years old.');
-  if (!plan.baselineComplete) messages.push('The historical baseline is unavailable because at least one course lacks a published average.');
+  if (!plan.baselineComplete) messages.push('Historical baseline unavailable for at least one course.');
   $('plannerAlert').textContent = messages.join(' ');
   $('plannerAlert').classList.toggle('planner-alert-warning', ['missing','impossible','outside-common'].includes(plan.status));
   const range = $('plannerRange');
@@ -1167,8 +1177,8 @@ function renderPlanner() {
   }
   const requirement = $('plannerRequirement');
   requirement.textContent = plan.requiredFlexibleAverage == null
-    ? `All ${plan.credits} credits fixed. Planned weighted average: ${fmtPlanner(plan.achieved)}.`
-    : `To reach ${fmtPlanner(target)}, you need ${fmtPlanner(plan.requiredFlexibleAverage)} on average across your remaining ${models.filter(m => m.fixedGrade == null).length} unlocked courses (${models.filter(m => m.fixedGrade == null).reduce((s,x)=>s+x.credits,0)} credits). This is exact grade arithmetic; the percentile suggestions are estimates.`;
+    ? `All ${plan.credits} credits fixed.`
+    : `Required average: ${fmtPlanner(plan.requiredFlexibleAverage)} across ${models.filter(m => m.fixedGrade == null).reduce((s,x)=>s+x.credits,0)} remaining credits.`;
   $('plannerRows').innerHTML = models.map(model => {
     const row = plan.rows.find(r => r.id === model.id);
     const manual = row.fixed;

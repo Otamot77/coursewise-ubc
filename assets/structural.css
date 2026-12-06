@@ -109,3 +109,22 @@ body[data-active-page=home]>.site-footer{flex:none;margin:0;padding:12px 0;backg
 .target-number input{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:6px;width:76px;min-height:36px;padding:2px 4px}
 .passport-interaction label{display:flex;justify-content:space-between;align-items:center;gap:8px}
 @media(max-width:700px){.target-number input{min-height:44px}.passport-workbench .grade-passport{order:-1;border-top:0;border-bottom:1px solid var(--border);padding:0 0 12px;margin-bottom:4px}.compact-chart .grouped-instructor-svg{min-width:0!important}.compact-chart .instructor-dist-svg{min-width:0!important}}
+
+/* Rendered composition refinements. */
+.home-center .search-popup{text-align:left}
+.workspace-dashboard .course-list{gap:0}
+.workspace-dashboard .results-toolbar .muted-caption:empty,.semester-progress:empty{display:none}
+.semester-progress{font-size:13px;color:var(--muted);margin:10px 0 0}
+.workspace-dashboard .planner-heading .outline-btn{margin:0}
+.workspace-dashboard .planner-summary-grid .emphasis{display:grid!important;grid-template-columns:auto 1fr;align-items:baseline;gap:4px 10px}
+.workspace-dashboard .planner-summary-grid .emphasis strong{font-size:26px!important}
+.workspace-dashboard .planner-summary-grid .emphasis small{grid-column:1/-1}
+.workspace-dashboard .planner-advanced>summary{font-size:15px}
+.workspace-dashboard .planner-advanced{padding-top:8px}
+.workspace-dashboard .completed-empty{background:transparent!important;padding:12px 0!important}
+.historical-stat-summary .secondary-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.instructor-history-view .instructor-full-report{margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+.instructor-history-view .instructor-report-header .outline-btn{margin:0}
+.instructor-history-view .instructor-report-distribution .compact-chart svg{min-width:0!important}
+#privacy{scroll-margin-top:110px}
+@media(max-width:700px){.catalog-row{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px 8px!important;min-height:0!important;padding:10px 6px!important}.catalog-row .catalog-code{grid-column:1!important;grid-row:1!important}.catalog-row .catalog-course-name{grid-column:2/-1!important;grid-row:1!important}.catalog-row .catalog-mean,.catalog-row .catalog-attain,.catalog-row .catalog-consistency,.catalog-row .catalog-meta{grid-column:auto!important;grid-row:auto!important}.catalog-row .catalog-meta{grid-column:1/-1!important}.catalog-row .catalog-meta small{display:inline!important}.catalog-row .catalog-meta .row-field-label{display:inline!important;margin:0 6px 0 0}.catalog-row:focus-visible{outline-offset:-2px}}
