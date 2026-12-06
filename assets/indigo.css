@@ -15,3 +15,65 @@
 
 :root{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}.semester-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px}.semester-glance>div{border:1px solid var(--border);border-radius:9px;background:var(--surface);padding:12px;min-width:0}.semester-glance span{font-size:12px;color:var(--muted);display:block}.semester-glance strong{font-size:24px;line-height:1.25;color:var(--ink);display:block;margin-top:4px}.workspace-section .insight-panel .summary-grid{display:none}.loading-skeleton{display:block;border-radius:6px;height:10px;background:var(--accent-soft);width:55%;margin-top:9px}.course-not-found button{margin-right:8px}.course-quicklinks a:focus-visible{outline-offset:2px}.instructor-roster-table .delta-positive{color:var(--good)!important}.instructor-roster-table .delta-negative{color:var(--bad)!important}
 @media(max-width:440px){.semester-glance{gap:5px}.semester-glance>div{padding:9px 7px}.semester-glance strong{font-size:19px}.semester-glance span{font-size:11px}.semester-glance .gpa-equivalent{font-size:10px!important}}
+
+/* Visual QA: keep the header in normal flow and show the instructor roster early. */
+.dedicated-course-page.is-active{padding-top:18px;padding-bottom:28px}
+.dedicated-course-page .course-item{padding:16px 20px;box-shadow:none}
+.report-search{align-items:center;margin-bottom:8px}
+.report-search input{min-height:42px;height:42px;padding:8px 12px}
+.report-search button{min-height:42px;white-space:nowrap}
+.course-overview{margin:12px 0 10px;gap:10px}
+.course-overview-averages,.course-overview-trend{padding:12px}
+.course-overview-eyebrow{margin-bottom:7px}
+.course-overview .overview-main-number{line-height:1.1}
+.course-overview-trend .course-history-svg{max-height:180px}
+.course-overview .overview-gpa{margin:6px 0 0;padding-top:7px}
+.course-overview .overview-secondary-row{margin:8px 0;padding:8px 0}
+.course-overview .gpa-equivalent{margin:0 0 2px}
+.instructor-panel{margin-top:9px;padding:13px 16px}
+.instructor-head h3{margin:2px 0 3px}
+.instructor-head p{margin:3px 0;font-size:13px}
+.instructor-controls{margin-top:7px}
+.instructor-caption{margin:4px 0 8px}
+.instructor-roster-table .delta-positive>strong{color:var(--good)!important}
+.instructor-roster-table .delta-negative>strong{color:var(--bad)!important}
+.instructor-roster-table .delta-neutral>strong{color:var(--muted)!important}
+.instructor-compare-optional{scroll-margin-top:125px}
+.home-search input{min-width:0}
+@media(max-width:800px){
+ .site-header{height:auto!important;min-height:0;position:sticky;top:0}
+ .header-inner{display:grid!important;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;height:auto!important;min-height:0!important;gap:0 8px;padding:7px 0 0}
+ .brand{grid-column:1;grid-row:1;font-size:20px!important;justify-self:start}
+ .brand-icon{display:flex!important;width:27px;height:27px}
+ .appearance-control{grid-column:2;grid-row:1;margin:0!important;justify-self:end}
+ .appearance-control select{max-width:none;min-width:83px;min-height:32px;padding:5px 8px;font-size:12px}
+ .desktop-nav{grid-column:1/-1;grid-row:2;display:flex!important;order:0;flex:none;margin:0!important;padding:0;max-width:none!important;width:100%!important;height:38px!important;justify-content:space-between;gap:8px;overflow:visible!important}
+ .desktop-nav>a,.desktop-nav>a:nth-child(3){display:flex!important;align-items:center;height:38px;min-width:0;font-size:12px!important;flex:0 1 auto!important}
+ .nav-more{height:38px!important;position:relative;flex:0 0 auto}
+ .nav-more>summary{min-height:38px;height:38px;font-size:12px!important}
+ .nav-more-menu{top:36px}
+ .nav-more-menu .mobile-browse{display:none!important}
+ .home-page{padding:20px 0 26px}
+ .home-page .eyebrow{letter-spacing:.8px;font-size:10px}
+ .home-search{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(93px,auto);gap:5px}
+ .home-search input{width:100%;min-width:0!important;padding-left:4px}
+ .home-search select{width:100%;min-width:0!important;max-width:110px}
+ .home-search button{grid-column:1/-1;width:100%;min-height:44px}
+ .home-next{margin-top:22px}
+ .dedicated-course-page.is-active{padding-top:12px}
+ .dedicated-course-page .course-item{padding:12px}
+ .dedicated-course-page .course-head{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:8px}
+ .dedicated-course-page .course-head .course-logo{width:40px;height:40px}
+ .dedicated-course-page .course-head .course-title-block{min-width:0}
+ .dedicated-course-page .course-head .course-title-block strong{font-size:24px;line-height:1.2;white-space:normal}
+ .dedicated-course-page .course-head .course-title-block small{white-space:normal;overflow:visible;text-overflow:clip;font-size:13px;line-height:1.35}
+ .dedicated-course-page .course-head .add-explored{grid-column:2;justify-self:start;min-height:38px;margin:0}
+ .course-overview{margin:9px 0}
+ .course-overview-trend .history-svg-scroll{overflow-x:auto}
+ .course-overview-trend .course-history-svg{min-width:440px;width:100%;max-height:none;height:auto}
+ .course-quicklinks{position:static;padding:5px 6px;gap:5px;margin:8px 0}
+ .course-quicklinks a{padding:6px 9px;font-size:11px}
+ .instructor-panel{padding:11px}
+ .instructor-compare-optional,#instructor-comparison,#course-distribution,#historical-trends,#more-historical-stats{scroll-margin-top:100px}
+}
+@media(max-width:350px){.desktop-nav>a,.nav-more>summary{font-size:11px!important}.brand{font-size:18px!important}.brand-icon{display:none!important}}
