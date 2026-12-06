@@ -1049,17 +1049,16 @@ function setupCourseAutocomplete(formId,inputId,campusId,messageId){
     if(request!==epoch)return;
     if(!response.ok)throw Error(result.error||'Search unavailable');
     const found=result.found&&result.course;const list=[...(found?[result.course]:[]),...(result.suggestions||[])].slice(0,8);
-    if(submit&&found){recordUsage('search_success');location.assign(courseUrl(result.course));return}
-    if(submit&&list.length===1&&result.matchKind==='prefix'){location.assign(courseUrl(list[0]));return}
+    if(submit&&found){recordUsage('search_success');window.location.assign(courseUrl(result.course));return}
     const more=`<a class="search-all" href="/explore?${new URLSearchParams({q:raw,campus:camp})}">Browse all matching courses →</a>`;
-    render(list,list.length?'Matching courses':'No matching course found',more);
+    render(list,list.length?(result.matchKind==='similar'||(submit&&!found&&!result.matchKind)?'Course not found · Did you mean:':'Matching courses'):'No matching course found',more);
     if(submit&&!found)recordUsage('search_no_match');
    }catch(err){if(request!==epoch||err.name==='AbortError')return;render([],'Search temporarily unavailable','<span class="search-all">Try again or browse courses.</span>')}
  }
  function queue(){close();if(input.value.trim().length>=2){timer=setTimeout(()=>query(),110)}}
  input.addEventListener('input',queue);input.addEventListener('focus',()=>{if(input.value.trim().length>=2&&!rows.length)queue()});
  campus.addEventListener('change',()=>{writeLocal(campusKey,campus.value);queue()});
- form.addEventListener('submit',e=>{e.preventDefault();query(true)});
+ form.addEventListener('submit',e=>{e.preventDefault();return query(true)});
  input.addEventListener('keydown',e=>{if(e.key==='ArrowDown'&&links().length){e.preventDefault();focusResult(0)}if(e.key==='Escape'){e.preventDefault();close()}});
  panel.addEventListener('keydown',e=>{const i=links().indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();close();input.focus();close()}else if(i>=0&&e.key==='ArrowDown'){e.preventDefault();focusResult(i+1)}else if(i>=0&&e.key==='ArrowUp'){e.preventDefault();if(i===0)input.focus();else focusResult(i-1)}});
  document.addEventListener('pointerdown',e=>{if(!form.contains(e.target)&&!panel.contains(e.target))close()});

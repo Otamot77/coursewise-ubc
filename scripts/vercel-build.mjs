@@ -39,6 +39,6 @@ if (dataReady()) {
   console.warn('No authorized PAIR archive configured. Coursewise will run in API-only mode; catalog and instructor distribution coverage are limited.');
   if (process.env.COURSEWISE_REQUIRE_DATA === '1') throw new Error('Required PAIR archive is missing.');
 }
-for (const file of ['index.html', 'assets/app.mjs', 'assets/styles.css', 'assets/redesign.css', 'assets/indigo.css', 'assets/theme-init.js', 'assets/analytics.mjs', 'assets/fonts/geist-latin-wght-normal.woff2', 'lib/instructors.mjs']) {
+for (const file of ['index.html', 'assets/app.mjs', 'assets/styles.css', 'assets/redesign.css', 'assets/indigo.css', 'assets/structural.css', 'assets/theme-init.js', 'assets/analytics.mjs', 'assets/fonts/geist-latin-wght-normal.woff2', 'lib/instructors.mjs']) {
   if (!existsSync(path.join(root, file))) throw new Error('Missing required frontend file: ' + file);
 }

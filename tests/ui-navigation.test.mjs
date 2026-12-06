@@ -24,7 +24,7 @@ class MockElement {
   constructor(id){
     this.id=id;this.value=id==='sortSelect'?'original':'UBCV';this.checked=false;
     this.hidden=false;this.textContent='';this.innerHTML='';this.dataset={};
-    this.listeners=new Map();this.classList={toggle(){},add(){},remove(){}};
+    this.parentElement=this;this.listeners=new Map();this.classList={toggle(){},add(){},remove(){}};
   }
   addEventListener(type, handler){const previous=this.listeners.get(type);this.listeners.set(type, previous ? (...args)=>{previous(...args);handler(...args);} : handler);}
   setAttribute(){}
@@ -45,7 +45,7 @@ async function mount(path, search='', missing=false) {
   const nodes=new Map();
   globalThis.document={
     getElementById(id){if(!nodes.has(id))nodes.set(id,new MockElement(id));return nodes.get(id);},
-    querySelectorAll(){return []}
+    querySelectorAll(){return []},addEventListener(){}
   };
   globalThis.window={location:{pathname:path}};
   globalThis.location={search};
@@ -105,7 +105,7 @@ test('instructor section averages and featured grade distribution lead the cours
   assert.ok(html.indexOf('id="instructor-comparison"')<html.indexOf('id="course-distribution"'));
   assert.match(html,/± vs same-term sections/);
   assert.match(html,/vs 80\.3%/);
-  assert.match(html,/Graded sections/);
+  assert.match(html,/Graded \/ attributed sections/);
   assert.match(html,/Students\*/);
   assert.match(html,/0\.0%/);
   assert.match(html,/history-hover-tooltip/);
@@ -172,8 +172,8 @@ test('redesign navigation, density stylesheet and completed-course panel are pre
   const {readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../assets/redesign.css',import.meta.url),'utf8');
-  assert.match(html,/Explore UBC grades/);
-  assert.match(html,/instructor section grades/i);
+  assert.match(html,/Find your next course/);
+  assert.match(html,/compare instructors/i);
   assert.match(html,/data-nav="classes"/);
   assert.match(html,/class="nav-more"/);
   assert.match(html,/id="completedStanding"/);
