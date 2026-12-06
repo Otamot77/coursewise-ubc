@@ -12,3 +12,7 @@ preview-screenshots/
 # Generated client-only static delivery output
 /public/assets/
 /public/lib/
+
+/data/shards/
+/data/shard-manifest.json
+/data/catalog.json.gz

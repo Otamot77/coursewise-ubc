@@ -895,7 +895,7 @@ async function browseCatalog() {
   const params = new URLSearchParams({ campus:$('browseCampus').value, subjectPrefix:$('browseSubject').value.trim().toUpperCase(), level:$('browseLevel').value, q:$('browseSearch').value.trim(), sort:$('browseSort').value, min85:$('browseMin85').value, recentComplete:$('browseRecentComplete').checked?'1':'', maxRange:$('browseMaxRange').value, page:String(catalogPage) });
   try{sessionStorage.setItem('coursewise:browse-state',params.toString())}catch{}
   document.querySelectorAll('[data-browse-sort]').forEach(b=>{b.classList.toggle('sort-active',b.dataset.browseSort===$('browseSort').value);b.setAttribute('aria-pressed',String(b.dataset.browseSort===$('browseSort').value))});
-  $('filterCount').textContent=[!!$('browseMin85').value,!!$('browseMaxRange').value,$('browseRecentComplete').checked].filter(Boolean).length||'';
+  updateFilterCount();
   $('catalogStatus').textContent = 'Searching courses…';
   try {
     const response = await fetch(`/api/catalog?${params}`,{signal:controller.signal});
@@ -918,7 +918,8 @@ async function browseCatalog() {
 $('catalogResults').addEventListener('click',e=>{if(e.target.closest('[data-retry-catalog]'))browseCatalog()});
 document.querySelectorAll('[data-browse-sort]').forEach(button=>button.addEventListener('click',()=>{$('browseSort').value=button.dataset.browseSort;queueCatalog()}));
 $('resetBrowse').addEventListener('click',()=>{for(const id of ['browseSearch','browseSubject','browseLevel','browseMin85','browseMaxRange'])$(id).value='';$('browseRecentComplete').checked=false;$('browseSort').value='recent';queueCatalog()});
-function queueCatalog() { recordUsage('browse_filter');catalogPage=1; ++catalogRequest; catalogController?.abort(); clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 120); }
+function updateFilterCount(){ $('filterCount').textContent=[!!$('browseMin85').value,!!$('browseMaxRange').value,$('browseRecentComplete').checked].filter(Boolean).length||''; }
+function queueCatalog() { recordUsage('browse_filter');catalogPage=1; updateFilterCount(); $('catalogStatus').textContent='Updating results…'; ++catalogRequest; catalogController?.abort(); clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 120); }
 $('browseSearch').addEventListener('input',queueCatalog);
 $('browseCampus').addEventListener('change',()=>{ $('browseSubject').value=''; queueCatalog(); });
 $('browseSubject').addEventListener('input',queueCatalog);

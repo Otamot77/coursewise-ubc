@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { validApiPath } from './lib/grades.mjs';
-import { chooseDistribution } from './lib/planner.mjs';
+import { makeCatalog, shardFor, SHARDS } from './data-index.mjs';
 import { findCourseMatches, autocompleteCourses } from './lib/course-search.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -20,55 +20,54 @@ let localMetadata = null;
 let localCoverage = null;
 let catalog = [];
 let catalogSubjects = { UBCV: [], UBCO: [] };
-let initialized=false, catalogInitialized=false;
+let initialized=false, catalogInitialized=false, sharded=false, localCount=0;
+const shardCache=new Map();
+const dataRoot=path.join(root,'data');
+const readGzip=file=>JSON.parse(gunzipSync(readFileSync(file)));
+function addTiming(res,name,started){
+ const timing=res?.getHeader('Server-Timing');
+ res?.setHeader('Server-Timing',(timing?timing+', ':'')+name+';dur='+ (performance.now()-started).toFixed(1));
+}
 function ensureData(res) {
  if(initialized)return;
  initialized=true;
  const started=performance.now();
  try {
-  const indexFile = path.join(root, 'data', 'course-index.json.gz');
-  if (existsSync(indexFile)) {
-    localIndex = JSON.parse(gunzipSync(readFileSync(indexFile)));
-    const metaFile = path.join(root, 'data', 'metadata.json');
-    if (existsSync(metaFile)) localMetadata = JSON.parse(readFileSync(metaFile, 'utf8'));
-    const coverageFile = path.join(root, 'data', 'coverage.json');
-    if (existsSync(coverageFile)) localCoverage = JSON.parse(readFileSync(coverageFile, 'utf8'));
-    console.log(`Loaded ${Object.keys(localIndex).length} local PAIR course profiles.`);
+  const indexFile=path.join(dataRoot,'course-index.json.gz'), manifestFile=path.join(dataRoot,'shard-manifest.json');
+  if(existsSync(path.join(dataRoot,'metadata.json')))localMetadata=JSON.parse(readFileSync(path.join(dataRoot,'metadata.json'),'utf8'));
+  if(existsSync(path.join(dataRoot,'coverage.json')))localCoverage=JSON.parse(readFileSync(path.join(dataRoot,'coverage.json'),'utf8'));
+  if(existsSync(manifestFile)&&existsSync(path.join(dataRoot,'catalog.json.gz'))){
+   const manifest=JSON.parse(readFileSync(manifestFile,'utf8'));
+   if(manifest.version===1&&manifest.shards===SHARDS&&manifest.count===localMetadata?.indexedCourses&&Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dataRoot,'shards',i+'.json.gz'))).every(Boolean)){
+    sharded=true;localCount=manifest.count;
+    console.log('Ready '+localCount+' local PAIR profiles (lazy shards).');
+   }
   }
-} catch (error) {
-  console.error('Local grade index could not be loaded; using the public API:', error.message);
-  localIndex = null;
+  if(!sharded&&existsSync(indexFile)){
+    localIndex=readGzip(indexFile);localCount=Object.keys(localIndex).length;
+    console.log('Loaded '+localCount+' local PAIR profiles (legacy archive).');
+  }
+ }catch(error){
+  console.error('Local grade index could not be loaded:',error.message);
+  localIndex=null;sharded=false;localCount=0;
  }
- res?.setHeader('Server-Timing', 'archive;dur='+ (performance.now()-started).toFixed(1));
+ addTiming(res,'archive',started);
 }
 function ensureCatalog(res){
  ensureData(res);
- if(!localIndex||catalogInitialized)return;
+ if(!localCount||catalogInitialized)return;
  const started=performance.now();
-    catalog = Object.entries(localIndex).map(([key, profile]) => {
-      const [campus, subject, course] = key.split(':');
-      const title = profile.stats?.course_title || '';
-      const average = profile.stats?.average ?? null;
-      const latest = profile.coverage?.latestPublished || profile.coverage?.latest || '';
-      const dist=chooseDistribution(profile);
-      const attain85=dist ? 100 * (dist.bins[9]+dist.bins[10]) / dist.n : null;
-      const years=profile.history?.yearsessions ?? {};
-      const history=Object.entries(years).filter(([term,val])=>/^\d{4}[WS]$/.test(term)&&typeof val==='number'&&Number.isFinite(val));
-      const latestHistoryYear=history.length?Math.max(...history.map(([t])=>Number(t.slice(0,4)))):null;
-      const recentHistory=latestHistoryYear==null?[]:history.filter(([t])=>Number(t.slice(0,4))>=latestHistoryYear-4);
-      const consistencyRange=recentHistory.length>=3 ? Math.max(...recentHistory.map(([,v])=>v))-Math.min(...recentHistory.map(([,v])=>v)):null;
-      return { campus, subject, course, title, average, latest,
-        sessions: profile.coverage?.yearsessions ?? 0,attain85,
-        distributionTerm:dist?.session??null,distributionN:dist?.n??null,consistencyRange };
-    });
-    catalogSubjects = {
-      UBCV: [...new Set(catalog.filter(c => c.campus === 'UBCV').map(c => c.subject))].sort(),
-      UBCO: [...new Set(catalog.filter(c => c.campus === 'UBCO').map(c => c.subject))].sort()
-    };
-
- catalogInitialized=true;
- const timing=res?.getHeader('Server-Timing');
- res?.setHeader('Server-Timing',(timing?timing+', ':'')+'catalog;dur='+ (performance.now()-started).toFixed(1));
+ const built=sharded?readGzip(path.join(dataRoot,'catalog.json.gz')):makeCatalog(localIndex);
+ catalog=built.catalog;catalogSubjects=built.catalogSubjects;
+ catalogInitialized=true;addTiming(res,'catalog',started);
+}
+function getLocalProfile(key,res){
+ if(!sharded)return localIndex?.[key];
+ const id=shardFor(key);
+ if(shardCache.has(id)){const cached=shardCache.get(id);shardCache.delete(id);shardCache.set(id,cached);return cached[key]}
+ const started=performance.now(),data=readGzip(path.join(dataRoot,'shards',id+'.json.gz'));
+ if(shardCache.size>=8)shardCache.delete(shardCache.keys().next().value);
+ shardCache.set(id,data);addTiming(res,'shard',started);return data[key];
 }
 
 const INITIAL_ROUTES = Object.freeze({ '/': 'home', '/my-classes': 'classes', '/explore': 'explore', '/course': 'course', '/gpa': 'gpa', '/data': 'data' });
@@ -162,7 +161,7 @@ const server = http.createServer(async (req, res) => {
     const q=url.searchParams.get('q')||'';
     if(!/^(UBCV|UBCO)$/.test(campus)||q.length>80)return sendJSON(res,400,{error:'Invalid course search.'});
     ensureCatalog(res);
-    if(!localIndex)return sendJSON(res,503,{error:'Course search requires the complete local grade archive. Download the with-data version or import the source dataset.'});
+    if(!localCount)return sendJSON(res,503,{error:'Course search requires the complete local grade archive. Download the with-data version or import the source dataset.'});
     return sendJSON(res,200,url.searchParams.get('mode')==='autocomplete'?autocompleteCourses(catalog,campus,q):findCourseMatches(catalog,campus,q));
   }
   if (url.pathname === '/api/course') {
@@ -173,12 +172,12 @@ const server = http.createServer(async (req, res) => {
     const key = `${campus}/${subject}/${course}`;
     try {
       ensureData(res);
-      const localProfile = localIndex?.[`${campus}:${subject}:${course}`];
+      const localProfile = getLocalProfile(`${campus}:${subject}:${course}`,res);
       if (localProfile) return sendJSON(res, 200, { ...localProfile,
         sources: { stats: 'local PAIR CSV', history: 'local PAIR CSV', teachingTeam: 'local PAIR CSV' },
         fetchedAt: localMetadata?.generatedAt ?? null },true);
       // A fabricated code must never fall through to an empty-looking course report.
-      if(localIndex)return sendJSON(res,404,{error:'Course not found in the local grade archive.'});
+      if(localCount)return sendJSON(res,404,{error:'Course not found in the local grade archive.'});
       const cached = cache.get(key);
       if (cached && Date.now() - cached.time < TTL) return sendJSON(res, 200, cached.data);
       const data = await profile(campus, subject, course);
@@ -189,7 +188,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/catalog') {
     ensureCatalog(res);
-    if (!localIndex) return sendJSON(res, 404, { error: 'Course catalog needs the locally imported PAIR dataset. See README for import instructions.' });
+    if (!localCount) return sendJSON(res, 404, { error: 'Course catalog needs the locally imported PAIR dataset. See README for import instructions.' });
     const campus = url.searchParams.get('campus') || 'UBCV';
     const subject = (url.searchParams.get('subject') || '').trim().toUpperCase();
     const subjectPrefix = (url.searchParams.get('subjectPrefix') || '').trim().toUpperCase();
@@ -225,15 +224,15 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/coverage') {
     ensureData(res);
-    if (!localIndex || !localCoverage) return sendJSON(res, 404, { error: 'Local coverage dataset has not been imported.' });
+    if (!localCount || !localCoverage) return sendJSON(res, 404, { error: 'Local coverage dataset has not been imported.' });
     return sendJSON(res, 200, { metadata: localMetadata, sessions: localCoverage.sessions },true);
   }
   if (url.pathname === '/api/health') { ensureData(res); return sendJSON(res, 200, {
-    ok: true, source: localIndex ? 'Local UBC PAIR CSV + API fallback' : 'UBCGrades API',
-    indexedCourses: localIndex ? Object.keys(localIndex).length : 0,
+    ok: true, source: localCount ? 'Local UBC PAIR CSV + API fallback' : 'UBCGrades API',
+    indexedCourses: localCount,
     coursesWithPublishedAverages: localMetadata?.coursesWithAnyPublishedAverage ?? null,
     latestDataset: localCoverage?.sessions?.reduce((latest, item) => latest > item.yearsession ? latest : item.yearsession, '') ?? null,
-    mode: localIndex ? 'local-first' : 'live'
+    mode: localCount ? 'local-first' : 'live'
   }); }
   const requested = ['/', '/my-classes', '/explore', '/course', '/gpa', '/data'].includes(url.pathname) ? '/index.html' : url.pathname;
   let decoded;
@@ -254,7 +253,7 @@ const server = http.createServer(async (req, res) => {
     const content = requested === '/index.html'
       ? Buffer.from(renderInitialPage(original.toString('utf8'), url.pathname), 'utf8')
       : original;
-    res.writeHead(200, { 'Content-Type': mime[path.extname(resolved)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'" });
+    res.writeHead(200, { 'X-Coursewise-Origin':'function', 'Content-Type': mime[path.extname(resolved)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'" });
     res.end(req.method === 'HEAD' ? undefined : content);
   } catch (error) {
     if (relative === 'index.html') {

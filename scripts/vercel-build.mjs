@@ -2,6 +2,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { mkdtemp, rm, mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { SHARDS, shardFor, makeCatalog } from '../data-index.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,3 +70,22 @@ for(const file of publicFiles){
  await copyFile(path.join(root,file),dest);
 }
 console.log('Prepared '+publicFiles.length+' static client assets for CDN delivery.');
+
+/* Generate a small searchable catalog and private course shards. The original
+   imported archive remains the canonical build input, not a runtime dependency. */
+if(dataReady()){
+ const dir=path.join(root,'data'),archive=await readFile(path.join(dir,'course-index.json.gz'));
+ const digest=createHash('sha256').update(archive).digest('hex'),manifestFile=path.join(dir,'shard-manifest.json');
+ let current;try{current=JSON.parse(await readFile(manifestFile,'utf8'))}catch{}
+ if(current?.digest!==digest||current?.version!==1||current?.shards!==SHARDS||!existsSync(path.join(dir,'catalog.json.gz'))||!Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dir,'shards',i+'.json.gz'))).every(Boolean)){
+  const data=JSON.parse(gunzipSync(archive)),groups=Array.from({length:SHARDS},()=>Object.create(null));
+  const keys=Object.keys(data);
+  for(const key of keys)groups[shardFor(key)][key]=data[key];
+  await mkdir(path.join(dir,'shards'),{recursive:true});
+  const packed=value=>gzipSync(JSON.stringify(value),{level:6});
+  await writeFile(path.join(dir,'catalog.json.gz'),packed(makeCatalog(data)));
+  for(let i=0;i<SHARDS;i++)await writeFile(path.join(dir,'shards',i+'.json.gz'),packed(groups[i]));
+  await writeFile(manifestFile,JSON.stringify({version:1,shards:SHARDS,count:keys.length,digest}));
+  console.log('Generated '+SHARDS+' private course shards and precomputed catalog for '+keys.length+' profiles.');
+ }else console.log('Reusing verified course shard build.');
+}
