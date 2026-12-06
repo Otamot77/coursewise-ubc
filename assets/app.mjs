@@ -860,8 +860,8 @@ function renderDedicated() {
   const profile=profiles.get(key);
   if(!profile){
     $('courseViewStatus').hidden = Boolean(error);
-    $('courseViewStatus').textContent = 'Loading historical grades…';
-    $('courseView').innerHTML = error ? `<div class="course-not-found" role="status"><span class="section-index">${dedicatedNotFound?'NO COURSE MATCH':'REPORT UNAVAILABLE'}</span><h2>${dedicatedNotFound?'Course not found':'Could not load this course'}</h2><p>${dedicatedNotFound?`${escapeHTML(courseLabel(detailedCourse))} isn't in the available historical course catalog. Check the course code and campus.`:escapeHTML(error)}</p>${dedicatedNotFound?courseSuggestionLinks(dedicatedSuggestions):''}<a class="outline-btn" href="/">Search another course →</a></div>` : '';
+    $('courseViewStatus').innerHTML = '<span>Loading historical grades…</span><span class="loading-skeleton" aria-hidden="true"></span>';
+    $('courseView').innerHTML = error ? `<div class="course-not-found" role="status"><span class="section-index">${dedicatedNotFound?'NO COURSE MATCH':'REPORT UNAVAILABLE'}</span><h2>${dedicatedNotFound?'Course not found':'Could not load this course'}</h2><p>${dedicatedNotFound?`${escapeHTML(courseLabel(detailedCourse))} isn't in the available historical course catalog. Check the course code and campus.`:escapeHTML(error)}</p>${dedicatedNotFound?courseSuggestionLinks(dedicatedSuggestions):'<button class="outline-btn" data-retry-course type="button">Retry</button> '}<a class="outline-btn" href="/">Search another course →</a></div>` : '';
     document.title = `${courseLabel(detailedCourse)} · Coursewise`;
     return;
   }
@@ -892,10 +892,11 @@ async function browseCatalog() {
   } catch(err) {
     if (request !== catalogRequest) return;
     $('catalogStatus').textContent = err.message;
-    $('catalogResults').innerHTML = '<p class="notice-text">The catalog is temporarily unavailable. Try again shortly or search a course from the homepage.</p>';
+    $('catalogResults').innerHTML = '<p class="notice-text">The catalog is temporarily unavailable. Try again shortly or search a course from the homepage.</p><button type="button" class="outline-btn" data-retry-catalog>Retry</button>';
     $('catalogPrev').disabled = $('catalogNext').disabled = true;
   }
 }
+$('catalogResults').addEventListener('click',e=>{if(e.target.closest('[data-retry-catalog]'))browseCatalog()});
 document.querySelectorAll('[data-browse-sort]').forEach(button=>button.addEventListener('click',()=>{$('browseSort').value=button.dataset.browseSort;queueCatalog()}));
 $('resetBrowse').addEventListener('click',()=>{for(const id of ['browseSearch','browseSubject','browseLevel','browseMin85','browseMaxRange'])$(id).value='';$('browseRecentComplete').checked=false;$('browseSort').value='recent';queueCatalog()});
 function queueCatalog() { recordUsage('browse_filter');catalogPage=1; clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 180); }
@@ -955,6 +956,7 @@ $('courseView').addEventListener('change',e=>{
   if(e.target.dataset.instructorPeriod || e.target.dataset.instructorSort || e.target.dataset.instructorPick || e.target.dataset.instructorReportTerm)updateInstructorPanel(e);
 });
 $('courseView').addEventListener('click',e=>{
+  if(e.target.closest('[data-retry-course]')&&detailedCourse){errors.delete(courseKey(detailedCourse));fetchDedicated(detailedCourse);return;}
   const sort=e.target.closest('[data-sort-instructor]');if(sort){const select=$('courseView').querySelector('[data-instructor-sort]');if(select){select.value=sort.dataset.sortInstructor;updateInstructorPanel({target:select});}return;}
   const focus=e.target.closest('[data-instructor-focus]');
   if(focus && detailedCourse && focus.dataset.instructorFocus===courseKey(detailedCourse)){
@@ -1125,11 +1127,13 @@ function renderPlanner() {
   if (page !== 'classes') return;
   const panel = $('gradePlanner');
   panel.hidden = courses.length === 0;
+  $('semesterGlance').hidden=courses.length===0;
   if (!courses.length) return;
   const target = validGrade(plannerSettings.target) ? plannerSettings.target : 80;
   $('plannerTarget').value = String(target);
   const models = planModels();
   const plan = calculateGradePlan(models, target);
+  $('glanceTarget').innerHTML=fmtPlanner(target)+gpaNote(target,true);$('glancePlanned').innerHTML=fmtPlanner(plan.achieved)+gpaNote(plan.achieved,true);$('glanceBaseline').innerHTML=fmtPlanner(plan.baseline)+gpaNote(plan.baseline,true);
   $('plannerBaseline').innerHTML=fmtPlanner(plan.baseline)+gpaNote(plan.baseline,true);
   $('plannerBaselineNote').textContent = plan.baselineComplete
     ? 'Recent 5-year course means where available; otherwise all-time means'
