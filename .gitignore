@@ -5,3 +5,6 @@ __pycache__/
 data/*.json
 data/*.json.gz
 !data/.gitkeep
+
+assets/fonts/
+preview-screenshots/

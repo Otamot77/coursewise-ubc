@@ -8,7 +8,7 @@ test('published counts render as nonzero explicit SVG rectangles independent of 
   assert.match(svg,/<svg/);
   assert.match(svg,/class="distribution-svg-bar" data-count="23"/);
   assert.match(svg,/class="distribution-svg-bar" data-count="13"/);
-  assert.match(svg,/height="[1-9][0-9.]*" rx="3" fill="#239c79"/);
+  assert.match(svg,/height="[1-9][0-9.]*" rx="3" fill="var\(--accent\)"/);
   assert.match(svg,/80-84/);
   assert.match(svg,/A−/);
   assert.doesNotMatch(svg,/style="height:/);
@@ -37,7 +37,7 @@ test('historical mean points include an accessible designed hover and keyboard t
   assert.match(svg,/class="history-point" tabindex="0" role="group"/);
   assert.match(svg,/aria-label="2025W: 80.3%"/);
   assert.match(svg,/class="history-hover-tooltip"/);
-  assert.match(svg,/fill="#183b37"/);
+  assert.match(svg,/fill="var\(--tooltip-bg\)"/);
   assert.match(svg,/80\.3% <tspan/);
   assert.doesNotMatch(svg,/<circle[^>]+><title>/);
 });
@@ -59,8 +59,10 @@ test('instructor distributions render actual SVG bars on a shared percent scale'
   assert.equal((peer.match(/class="instructor-dist-bar"/g)||[]).length,11);
   assert.match(output,/viewBox="0 0 482 190"/);
   assert.match(output,/tabindex="0" aria-label=/);
-  assert.equal((output.match(/font-size="11" fill="#627f73"/g)||[]).length,11);
+  assert.equal((output.match(/font-size="11" fill="var\(--muted\)"/g)||[]).length,11);
   assert.match(output,/width="22" height="108\.24"/);
   assert.match(output,/90\+/);
   assert.match(instructorDistributionSvg(null),/No complete published/);
 });
+
+test('partial counts retain two distinct theme colors in their hatch',()=>{const svg=gradeDistributionSvg(rows);assert.match(svg,/id="cw-partial-bar"[^>]*><rect[^>]*fill="var\(--accent-soft\)"\/><rect[^>]*fill="var\(--accent\)"\/>/);});

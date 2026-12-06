@@ -7,12 +7,14 @@ import { courseComparison } from '../lib/comparison.mjs';
 import { coursePassport, selectTermSections, historicalConsistency } from '../lib/passport.mjs';
 import { readLineups, makeLineup, swapCourse, historicSemesterBaseline, MAX_LINEUPS } from '../lib/lineups.mjs';
 import { gradeDistributionSvg, historyTrendSvg, compactTrendSvg, instructorDistributionSvg, instructorTimelineSvg } from '../lib/charts.mjs';
+import { initAnalytics, recordUsage } from './analytics.mjs';
 import { completedCourseStanding } from '../lib/completed.mjs';
 
 const $ = id => document.getElementById(id);
 const UBC_GPA_SOURCE = 'https://www.arts.ubc.ca/degree-planning/academic-performance/promotion-continuation-grading/';
 const ROUTES = { '/': 'home', '/my-classes': 'classes', '/explore': 'explore', '/course': 'course', '/gpa': 'gpa', '/data': 'data' };
 const page = ROUTES[window.location.pathname.replace(/\/$/, '') || '/'] || 'home';
+initAnalytics(page);
 for (const view of document.querySelectorAll('[data-page]')) view.classList.toggle('is-active', view.dataset.page === page);
 for (const nav of document.querySelectorAll('[data-nav]')) {
   const active = nav.dataset.nav === page || (page === 'course' && nav.dataset.nav === 'home');
@@ -896,7 +898,7 @@ async function browseCatalog() {
 }
 document.querySelectorAll('[data-browse-sort]').forEach(button=>button.addEventListener('click',()=>{$('browseSort').value=button.dataset.browseSort;queueCatalog()}));
 $('resetBrowse').addEventListener('click',()=>{for(const id of ['browseSearch','browseSubject','browseLevel','browseMin85','browseMaxRange'])$(id).value='';$('browseRecentComplete').checked=false;$('browseSort').value='recent';queueCatalog()});
-function queueCatalog() { catalogPage=1; clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 180); }
+function queueCatalog() { recordUsage('browse_filter');catalogPage=1; clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 180); }
 $('browseSearch').addEventListener('input',queueCatalog);
 $('browseCampus').addEventListener('change',()=>{ $('browseSubject').value=''; queueCatalog(); });
 $('browseSubject').addEventListener('input',queueCatalog);
@@ -916,6 +918,7 @@ function changeDistributionFilter(event) {
   else current.section=target.value;
   distSelections.set(key,current);
   if (page === 'course') renderDedicated(); else render();
+  const control=document.querySelector(target.dataset.filterSession?'[data-filter-session]':'[data-filter-section]');control?.focus({preventScroll:true});
   return true;
 }
 $('courseCards').addEventListener('change',changeDistributionFilter);
@@ -933,12 +936,14 @@ function updateInstructorPanel(event) {
     if (input.checked && state.picks.length < 2 && !state.picks.includes(input.value)) state.picks.push(input.value);
     else if (!input.checked) state.picks=state.picks.filter(p=>p!==input.value);
     state.showCompare=state.picks.length===2;
+    if(state.showCompare)recordUsage('instructor_compare');
   }
   if (input.dataset.instructorReportTerm) state.reportTerm=input.value;
   const current = $('courseView').querySelector('#instructor-comparison');
   if (!current) return true;
   const profile=profiles.get(key);
   current.outerHTML=renderInstructorComparison(profile,key);
+  if (!input.dataset.instructorQuery) {const attr=Object.keys(input.dataset).find(k=>k.startsWith('instructor'));if(attr){const next=[...document.querySelectorAll('#instructor-comparison input, #instructor-comparison select')].find(el=>el.dataset[attr]===key&&(!input.dataset.instructorPick||el.value===input.value));next?.focus({preventScroll:true});}}
   if (input.dataset.instructorQuery) {
     const field=$('courseView').querySelector('[data-instructor-query]');
     field?.focus();field?.setSelectionRange(state.query.length,state.query.length);
@@ -1033,7 +1038,7 @@ const recents=()=>{const v=readLocal(recentKey,[]);return Array.isArray(v)?v.fil
 function renderRecents(){const rows=recents();$('recentCourses').hidden=!rows.length;$('recentCourseLinks').innerHTML=rows.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><strong>${escapeHTML(courseLabel(c))}</strong><small>${escapeHTML(c.campus==='UBCV'?'Vancouver':'Okanagan')}</small></a>`).join('')}
 if(page==='course'&&detailedCourse){const c=detailedCourse;writeLocal(recentKey,[{campus:c.campus,subject:c.subject,course:c.course},...recents().filter(x=>courseKey(x)!==courseKey(c))].slice(0,6))}
 renderRecents();$('clearRecent').addEventListener('click',()=>{writeLocal(recentKey,[]);renderRecents()});
-$('homeCode').addEventListener('keydown',e=>{const links=[...$('homeMessage').querySelectorAll('.course-suggestion')];if(e.key==='ArrowDown'&&links.length){e.preventDefault();links[0].focus()}if(e.key==='Escape')$('homeMessage').innerHTML=''});
+$('homeCode').addEventListener('keydown',e=>{const links=[...$('homeMessage').querySelectorAll('.course-suggestion')];if(e.key==='ArrowDown'&&links.length){e.preventDefault();links[0].focus()}if(e.key==='Escape'){homeSearchRequest++;$('homeMessage').innerHTML=''}});
 $('homeMessage').addEventListener('keydown',e=>{const links=[...$('homeMessage').querySelectorAll('.course-suggestion')],i=links.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();$('homeCode').focus();$('homeMessage').innerHTML=''}else if(i>=0&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();(links[i+(e.key==='ArrowDown'?1:-1)]||$('homeCode')).focus()}});
 let homeSearchRequest=0;
 for(const id of ['homeCode','homeCampus'])$(id).addEventListener(id==='homeCode'?'input':'change',()=>{
@@ -1054,7 +1059,7 @@ $('homeCode').addEventListener('input',()=>{
       if(request!==homeSearchRequest || document.activeElement!==$('homeCode') || (!result.found&&!result.suggestions?.length))return;
       const status=$('homeMessage');
       status.classList.remove('error');
-      status.innerHTML=`<span class="course-suggestion-heading">Matching courses</span>${courseSuggestionLinks(result.found&&result.course?[result.course,...result.suggestions].slice(0,4):result.suggestions.slice(0,4))}`;
+      status.innerHTML=`<span class="course-suggestion-heading">Matching courses</span>${courseSuggestionLinks(result.found&&result.course?[result.course,...(result.suggestions||[])].slice(0,4):result.suggestions.slice(0,4))}`;
     }catch{/* suggestions are best effort; submit remains authoritative */}
   },220);
 });
@@ -1075,9 +1080,9 @@ $('homeForm').addEventListener('submit', async event => {
     if(request!==homeSearchRequest)return;
     if(!response.ok)throw new Error(result.error||'Course lookup is unavailable.');
     if(result.found && result.course){
-      window.location.assign(courseUrl(result.course));
+      recordUsage('search_success');window.location.assign(courseUrl(result.course));
     }else{
-      const campusName=campus==='UBCO'?'Okanagan':'Vancouver';
+      recordUsage('search_no_match');const campusName=campus==='UBCO'?'Okanagan':'Vancouver';
       status.classList.add('error');
       status.innerHTML=`<strong>Course not found in UBC ${campusName}'s historical data.</strong><p>${result.suggestions?.length?'Check the code, or choose a suggested course.':'Check the spelling or try browsing the full course catalog.'}</p>${courseSuggestionLinks(result.suggestions)}<a class="course-browse-link" href="/explore">Browse all courses →</a>`;
     }

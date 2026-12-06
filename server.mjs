@@ -1,3 +1,4 @@
+import { validateUsage } from './lib/analytics.mjs';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
@@ -75,7 +76,7 @@ function renderInitialPage(html, pathname) {
   });
 }
 
-const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 
 async function upstream(pathname) {
   let sawUnavailable = false;
@@ -123,7 +124,18 @@ const sendJSON = (res, code, body) => {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(body));
 };
+let analyticsWindow=0,analyticsCount=0;
+async function handleAnalytics(req,res){
+  const token=process.env.POSTHOG_PROJECT_TOKEN;
+  if(!token||process.env.VERCEL_ENV==='preview')return sendJSON(res,200,{accepted:false});
+  try{if(new URL(req.headers.origin||'').host!==req.headers.host)return sendJSON(res,403,{accepted:false})}catch{return sendJSON(res,403,{accepted:false})}
+  if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return sendJSON(res,415,{accepted:false});
+  const now=Date.now();if(now-analyticsWindow>60000){analyticsWindow=now;analyticsCount=0}if(analyticsCount>=120)return sendJSON(res,429,{accepted:false});
+  let chunks=[],size=0;try{for await(const chunk of req){size+=chunk.length;if(size>384)return sendJSON(res,413,{accepted:false});chunks.push(chunk)}const value=validateUsage(JSON.parse(Buffer.concat(chunks).toString('utf8')));if(!value)return sendJSON(res,400,{accepted:false});analyticsCount++;
+  const result=await fetch('https://us.i.posthog.com/i/v0/e/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...value}),signal:AbortSignal.timeout(2500)});return sendJSON(res,200,{accepted:result.ok})}catch{return sendJSON(res,200,{accepted:false})}
+}
 const server = http.createServer(async (req, res) => {
+  if(req.method==='POST'&&req.url==='/api/analytics')return handleAnalytics(req,res);
   if (!['GET', 'HEAD'].includes(req.method)) return sendJSON(res, 405, { error: 'Method not allowed' });
   let url;
   try { url = new URL(req.url, `http://${HOST}:${PORT}`); } catch { return sendJSON(res, 400, { error: 'Invalid URL' }); }
@@ -209,7 +221,7 @@ const server = http.createServer(async (req, res) => {
   // Only browser assets are public; never expose server code, tests or the grade archive.
   const relative = path.relative(root, resolved);
   const isPublicAsset = /^(assets|lib)[\\/]/.test(relative) &&
-    ['.css', '.mjs', '.js', '.svg', '.json', '.txt'].includes(path.extname(resolved));
+    ['.css', '.mjs', '.js', '.svg', '.json', '.txt', '.woff2'].includes(path.extname(resolved));
   if (relative !== 'index.html' && !isPublicAsset) return sendJSON(res, 404, { error: 'Not found' });
   try {
     const original = relative === 'index.html'

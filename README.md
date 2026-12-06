@@ -166,3 +166,6 @@ Set `COURSEWISE_REQUIRE_DATA=1` to fail the build rather than silently deploy wi
 
 Check `/`, `/my-classes`, `/explore`, `/assets/app.mjs` and `/api/health` after deployment. Full historical functionality requires `mode: "local-first"` and a positive `indexedCourses` value in the health response. Also check `/api/course-search?campus=UBCV&q=CPEN%20221A`, `/api/catalog?campus=UBCV`, and `/api/coverage`. API-only mode is deliberately limited, and should not be treated as a full production release.
 
+
+### Indigo redesign preview
+The preview uses a self-hosted Geist font from a pinned Fontsource package (SIL OFL). Run `npm install` before local development. System appearance defaults to the operating system, with persistent local overrides. Optional anonymous usage analytics are off by default and use an explicit event allowlist and ephemeral session ID. To enable receipt of consented events, set `POSTHOG_PROJECT_TOKEN` (US Cloud project token) on production only; preview never sends events upstream. No autocapture, replay, search terms, course codes, grade values or Workday content are transmitted. Analytics do not create person profiles. Browser smoke tests in the redesign-data workflow use actual archive data and capture desktop and mobile screenshots.
