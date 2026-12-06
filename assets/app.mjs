@@ -26,8 +26,8 @@ const viewOptions={course:['instructors','grades','history'],classes:['classes',
 function currentView(kind){
  const v=new URLSearchParams(location.search).get('view');
  if(viewOptions[kind].includes(v))return v;
- if(kind==='course'&&['#course-distribution','#more-historical-stats'].includes(location.hash))return 'grades';
- if(kind==='course'&&location.hash==='#historical-trends')return 'history';
+ if(kind==='course'&&location.hash==='#course-distribution')return 'grades';
+ if(kind==='course'&&['#historical-trends','#more-historical-stats'].includes(location.hash))return 'history';
  return viewOptions[kind][0];
 }
 function viewHref(kind,view){

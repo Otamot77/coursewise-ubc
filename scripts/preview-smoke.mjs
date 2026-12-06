@@ -27,4 +27,21 @@ for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{wid
  await check('data','/data');await page.locator('#coverageMetrics strong').first().waitFor();assert.match(await page.locator('#coverageMetrics').textContent(),/21,280/);await visual('data-dark');await page.selectOption('#appearance','light');await visual('data-light');await page.selectOption('#appearance','system');
  assert.deepEqual(errors,[],name+' browser uncaught errors');await context.close();console.log(name+' browser smoke tests passed');
 }
+const matrix=[['phone-small',360,800],['phone',390,844],['phone-large',430,932],['tablet',768,1024],['laptop-small',1280,720],['laptop',1366,768],['laptop-large',1440,900],['desktop-wide',1920,1080],['breakpoint',701,900]];
+for(const [label,width,height] of matrix){
+ const context=await browser.newContext({viewport:{width,height},colorScheme:'dark',hasTouch:width<701});const p=await context.newPage();
+ const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ for(const [route,selector,name] of [['/','.home-center','home'],['/course?campus=UBCV&subject=CPSC&course=110','.instructor-panel','instructors'],['/course?campus=UBCV&subject=CPSC&course=110&view=grades','.distribution-panel','grades'],['/course?campus=UBCV&subject=CPSC&course=110&view=history','#historical-trends','history'],['/my-classes','.workspace-primary','classes'],['/my-classes?view=goals','#emptyGoals','goals'],['/my-classes?view=standing','#completedStanding','standing'],['/explore','.catalog-card','browse'],['/gpa','#quickGpaResult','gpa'],['/data','#coverageMetrics strong','data']]){
+  await p.goto(base+route);await p.locator(selector).first().waitFor();await p.evaluate(()=>document.fonts.ready);
+  for(const theme of ['dark','light']){
+   await p.selectOption('#appearance',theme);
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' '+name+' '+theme+' horizontal page overflow');
+   if(name==='home')assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+2),label+' '+theme+' homepage overflow');
+   if(name==='instructors')assert.ok(await p.locator('[data-instructor-sort]').evaluate(e=>{const ctx=document.createElement('canvas').getContext('2d'),s=getComputedStyle(e);ctx.font=s.font;return [...e.options].every(o=>ctx.measureText(o.text).width+parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+16<=e.clientWidth+2)}),label+' truncated instructor sort');
+   if(name==='grades'&&width<=700)assert.ok(await p.locator('.grade-svg-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+2),label+' incomplete mobile histogram');
+   await p.screenshot({path:'preview-screenshots/matrix-'+label+'-'+name+'-'+theme+'.png',fullPage:false});
+  }
+ }
+ assert.deepEqual(errors,[],label+' browser exceptions');await context.close();console.log('Responsive matrix passed: '+label+' '+width+'x'+height);
+}
 }finally{await browser.close();await new Promise(r=>server.close(r))}

@@ -45,10 +45,11 @@ async function mount(path, search='', missing=false) {
   const nodes=new Map();
   globalThis.document={
     getElementById(id){if(!nodes.has(id))nodes.set(id,new MockElement(id));return nodes.get(id);},
-    querySelectorAll(){return []},addEventListener(){}
+    body:new MockElement('body'),querySelector(selector){if(selector==='.workspace-dashboard')return this.getElementById('workspace-dashboard');return null},querySelectorAll(){return []},addEventListener(){}
   };
-  globalThis.window={location:{pathname:path}};
-  globalThis.location={search};
+  globalThis.location={search,hash:'',href:'http://test.local'+path+search};
+  globalThis.window={location:{pathname:path},addEventListener(){},scrollTo(){}};
+  globalThis.matchMedia=()=>({matches:false,addEventListener(){}});
   globalThis.localStorage={getItem(key){return storage.get(key)??null;},setItem(key,val){storage.set(key,val);}};
   const calls=[];
   globalThis.fetch=async (url)=>{
@@ -61,14 +62,14 @@ async function mount(path, search='', missing=false) {
   // Let the asynchronously loaded API profile update the DOM.
   for (let tries=0;tries<40;tries++) {
     await new Promise(resolve=>setTimeout(resolve,2));
-    if(path==='/course' && nodes.get('courseView')?.innerHTML.includes('grade-distribution-svg'))break;
+    if(path==='/course' && nodes.get('courseView')?.innerHTML.includes('standalone-course'))break;
     if(path==='/my-classes' && nodes.get('courseCards')?.innerHTML.includes('78.9%'))break;
   }
   return {nodes, calls, get:(id)=>nodes.get(id)};
 }
 
 test('full course report renders all loaded grade bands and section options without JavaScript errors',async()=>{
-  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
+  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=grades');
   assert.equal(state.get('courseViewStatus').hidden,true);
   const html=state.get('courseView').innerHTML;
   assert.match(html,/Test Course/);
@@ -102,22 +103,29 @@ test('instructor section averages and featured grade distribution lead the cours
   assert.match(html,/data-instructor-pick/);
   assert.match(html,/id="instructor-featured"/);
   assert.match(html,/instructor-dist-svg/); // The selected educator's actual grade chart is visible by default.
-  assert.ok(html.indexOf('id="instructor-comparison"')<html.indexOf('id="course-distribution"'));
+  assert.doesNotMatch(html,/id="course-distribution"/);
+  assert.match(html,/data-course-view="instructors" aria-current="page"/);
   assert.match(html,/vs\. course/);
   assert.match(html,/Same-term reference: 80\.3%/);
   assert.match(html,/Graded \/ attributed sections/);
   assert.equal((html.match(/<table class="instructor-table instructor-roster-table">[\s\S]*?<\/thead>/)?.[0].match(/<th(?:\s|>)/g)||[]).length,5);
   assert.match(html,/0\.0%/);
-  assert.match(html,/history-hover-tooltip/);
-  assert.match(html,/section-stats-visible/);
-  assert.match(html,/Highest and lowest course-term averages/);
-  assert.doesNotMatch(html,/Grade spread \(std\. dev\.\)/);
-  assert.match(html,/Median grade/);
-  assert.match(html,/25th percentile/);
-  assert.match(html,/Grades ≥ 50%/);
-  assert.doesNotMatch(html,/<summary>More section statistics/);
+  const gradeState=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=grades');
+  const gradeHtml=gradeState.get('courseView').innerHTML;
+  assert.match(gradeHtml,/section-stats-visible/);
+  assert.doesNotMatch(gradeHtml,/Grade spread \(std\. dev\.\)/);
+  assert.match(gradeHtml,/Median grade/);
+  assert.match(gradeHtml,/25th percentile/);
+  assert.match(gradeHtml,/Grades ≥ 50%/);
+  assert.doesNotMatch(gradeHtml,/<summary>More section statistics/);
+  assert.doesNotMatch(gradeHtml,/id="instructor-comparison"/);
+  const historyState=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=history');
+  const historyHtml=historyState.get('courseView').innerHTML;
+  assert.match(historyHtml,/history-hover-tooltip/);
+  assert.match(historyHtml,/Highest and lowest course-term averages/);
+  assert.doesNotMatch(historyHtml,/id="course-distribution"|id="instructor-comparison"/);
   // The historical summary must not repeat individual highest/lowest marks.
-  const historical=html.match(/<section class="historical-stat-summary"[\s\S]*?<\/section>/)?.[0] || '';
+  const historical=historyHtml.match(/<section class="historical-stat-summary"[\s\S]*?<\/section>/)?.[0] || '';
   assert.ok(historical);
   assert.doesNotMatch(historical,/Highest individual mark|Lowest individual mark/);
 });
