@@ -218,5 +218,11 @@ const server = http.createServer(async (req, res) => {
     res.end(req.method === 'HEAD' ? undefined : content);
   } catch { sendJSON(res, 404, { error: 'Not found' }); }
 });
-if (process.env.NODE_ENV !== 'test') server.listen(PORT, HOST, () => console.log(`UBCGrades Next listening at http://${HOST}:${PORT}`));
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
+  server.listen(PORT, HOST, () => {
+    console.log(`Coursewise UBC listening at http://${HOST}:${PORT}`);
+  });
+}
+
+export default server;
 export { server, profile, upstream };
