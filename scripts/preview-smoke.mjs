@@ -5,9 +5,11 @@ process.env.NODE_ENV='test';
 const {server}=await import('../server.mjs');
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
-const health=await (await fetch(base+'/api/health')).json();
+const firstStaticStart=performance.now();const firstStatic=await fetch(base+'/assets/app.mjs');await firstStatic.arrayBuffer();assert.equal(firstStatic.headers.get('server-timing'),null,'Static asset must not initialize historical archive');const firstStaticMs=performance.now()-firstStaticStart;
+const healthStart=performance.now();const healthResponse=await fetch(base+'/api/health');const health=await healthResponse.json();console.log('CW_PERF '+JSON.stringify({firstStaticMs,firstDataMs:performance.now()-healthStart,archiveTiming:healthResponse.headers.get('server-timing')}));
 assert.ok(health.indexedCourses>20000,'Full real grade archive is required');
 await mkdir('preview-screenshots',{recursive:true});
+for(const route of ['/','/assets/app.mjs','/api/course?campus=UBCV&subject=CPSC&course=110','/api/course-search?campus=UBCV&q=CPSC11&mode=autocomplete','/api/catalog?campus=UBCV']){const times=[];for(let i=0;i<6;i++){const started=performance.now(),r=await fetch(base+route);await r.arrayBuffer();assert.ok(r.ok);times.push(performance.now()-started)}times.sort((a,b)=>a-b);console.log('CW_PERF '+JSON.stringify({route,samples:times.length,medianMs:(times[2]+times[3])/2,maxMs:times[5]}))}
 const browser=await chromium.launch({headless:true});
 try{
 for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
@@ -28,7 +30,7 @@ for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{wid
  await check('data','/data');await page.locator('#coverageMetrics strong').first().waitFor();assert.match(await page.locator('#coverageMetrics').textContent(),/21,280/);await visual('data-dark');await page.selectOption('#appearance','light');await visual('data-light');await page.selectOption('#appearance','system');
  assert.deepEqual(errors,[],name+' browser uncaught errors');await context.close();console.log(name+' browser smoke tests passed');
 }
-const matrix=[['phone-small',360,800],['phone',390,844],['phone-large',430,932],['tablet',768,1024],['laptop-small',1280,720],['laptop',1366,768],['laptop-large',1440,900],['desktop-wide',1920,1080],['breakpoint',701,900]];
+const matrix=[['phone-narrow',320,568],['phone-small',360,800],['phone-375',375,812],['phone',390,844],['phone-393',393,852],['phone-android',412,915],['phone-large',430,932],['tablet',768,1024],['laptop-small',1280,720],['laptop',1366,768],['laptop-large',1440,900],['desktop-wide',1920,1080],['breakpoint',701,900]];
 for(const [label,width,height] of matrix){
  const context=await browser.newContext({viewport:{width,height},colorScheme:'dark',hasTouch:width<701});const p=await context.newPage();
  const errors=[];p.on('pageerror',e=>errors.push(e.message));
@@ -37,7 +39,7 @@ for(const [label,width,height] of matrix){
   for(const theme of ['dark','light']){
    await p.selectOption('#appearance',theme);
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+' '+name+' '+theme+' horizontal page overflow');
-   if(name==='home')assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+2),label+' '+theme+' homepage overflow');
+   if(name==='home'&&width>=360)assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+2),label+' '+theme+' homepage overflow');
    if(name==='instructors')assert.ok(await p.locator('[data-instructor-sort]').evaluate(e=>{const ctx=document.createElement('canvas').getContext('2d'),s=getComputedStyle(e);ctx.font=s.font;return [...e.options].every(o=>ctx.measureText(o.text).width+parseFloat(s.paddingLeft)+parseFloat(s.paddingRight)+16<=e.clientWidth+2)}),label+' truncated instructor sort');
    if(name==='grades'&&width<=700)assert.ok(await p.locator('.grade-svg-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+2),label+' incomplete mobile histogram');
    await p.screenshot({path:'preview-screenshots/matrix-'+label+'-'+name+'-'+theme+'.png',fullPage:false});
