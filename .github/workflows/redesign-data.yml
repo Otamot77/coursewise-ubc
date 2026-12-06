@@ -1,0 +1,24 @@
+name: Redesign data checks
+on:
+  push:
+    branches: [redesign-indigo]
+permissions:
+  contents: read
+jobs:
+  full-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --check assets/app.mjs && node --check assets/theme-init.js && node --check lib/charts.mjs
+      - run: npm run vercel-build
+        env:
+          COURSEWISE_IMPORT_PUBLIC_PAIR: '1'
+          COURSEWISE_REQUIRE_DATA: '1'
+      - run: npm test
+      - run: npm run test:data

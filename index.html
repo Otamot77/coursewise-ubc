@@ -7,15 +7,15 @@
 <meta content="#f8fafc" name="theme-color"/>
 <meta content="Search UBC course grade distributions, class sizes and historic averages. Import your Workday schedule on My Classes." name="description"/>
 <title>Coursewise — Search UBC historical grades</title>
-<link href="/assets/styles.css" rel="stylesheet"/>
-<link href="/assets/redesign.css" rel="stylesheet"/>
+<script src="/assets/theme-init.js"></script><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"/><link href="/assets/styles.css" rel="stylesheet"/>
+<link href="/assets/redesign.css" rel="stylesheet"/><link href="/assets/indigo.css" rel="stylesheet"/>
 <script src="/assets/app.mjs" type="module"></script>
 </head>
-<body>
+<body><a href="#home" class="skip-link">Skip to content</a>
 <header class="site-header">
 <div class="shell header-inner">
 <a aria-label="Coursewise home" class="brand" href="/"><span class="brand-icon"><svg fill="none" height="26" viewbox="0 0 28 28" width="26"><path d="M6 20V8h4.5v12M14 20V4h4.5v16M22 20v-9" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></path></svg></span><span>coursewise<span class="brand-period">.</span></span></a>
-<nav aria-label="Main navigation" class="desktop-nav"><a data-nav="home" href="/">Courses</a><a data-nav="classes" href="/my-classes">My Classes</a><a data-nav="explore" href="/explore">Browse</a><details class="nav-more"><summary>More</summary><div class="nav-more-menu"><a data-nav="gpa" href="/gpa">GPA guide</a><a data-nav="data" href="/data">Data &amp; sources</a></div></details></nav>
+<nav aria-label="Main navigation" class="desktop-nav"><a data-nav="home" href="/">Courses</a><a data-nav="classes" href="/my-classes">My Classes</a><a data-nav="explore" href="/explore">Browse</a><details class="nav-more"><summary>More</summary><div class="nav-more-menu"><a class="mobile-browse" data-nav="explore" href="/explore">Browse courses</a><a data-nav="gpa" href="/gpa">GPA guide</a><a data-nav="data" href="/data">Data &amp; sources</a></div></details></nav><label class="appearance-control"><span class="sr-only">Appearance</span><select id="appearance" aria-label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 </div>
 </header>
 <main id="home">
@@ -33,7 +33,7 @@
 </form>
 <div aria-live="polite" class="feedback home-search-feedback" id="homeMessage" role="status"></div>
 <div class="popular-searches"><span>Try:</span> <a href="/course?campus=UBCV&amp;subject=CPEN&amp;course=221A">CPEN 221A</a> <a href="/course?campus=UBCV&amp;subject=CPSC&amp;course=110">CPSC 110</a> <a href="/course?campus=UBCV&amp;subject=MATH&amp;course=100">MATH 100</a></div>
-<div class="home-next"><div><strong>Working with a semester?</strong><p>Your saved courses, Grade Goals, comparisons and completed-course standing, together.</p></div><a class="outline-btn" href="/my-classes">Open My Classes →</a></div>
+<section id="recentCourses" hidden><div class="recent-header"><h2>Recently viewed</h2><button id="clearRecent" class="text-button" type="button">Clear</button></div><div id="recentCourseLinks"></div></section><div class="home-next"><div><strong>Working with a semester?</strong><p>Your saved courses, Grade Goals, comparisons and completed-course standing, together.</p></div><a class="outline-btn" href="/my-classes">Open My Classes →</a></div>
 </section>
 <section class="shell workspace-section" data-page="classes" id="workspace"><div class="workspace-heading"><div class="workspace-heading-intro"><span class="section-index">MY WORKSPACE</span><h1>My Classes</h1><p>Your courses, plans and completed grades in one place.</p></div><div aria-label="Saved semester lineups" class="saved-lineup-bar">
 <div class="saved-lineup-main"><label for="lineupSelect">Saved semester</label><select aria-label="Current saved semester" id="lineupSelect"><option value="main">My semester</option></select><span class="saved-lineup-count" id="lineupCount">Private · stored locally</span></div>
@@ -86,19 +86,19 @@ CPSC_V 210 - 101" spellcheck="false"></textarea>
 <label>At least this share earning 85%+<select id="browseMin85"><option value="">Any or unavailable</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option></select></label>
 <label>Term-mean range (last five years)<select id="browseMaxRange"><option value="">Any or unavailable</option><option value="10">Within 10 points</option><option value="15">Within 15 points</option><option value="20">Within 20 points</option></select></label>
 <label class="catalog-filter-check"><input id="browseRecentComplete" type="checkbox"/> Complete distribution from 2021 onward</label></div><p>Courses with suppressed bins cannot be ranked by 85%+ attainment. Historical consistency needs at least three recorded term averages; neither is a personal difficulty guarantee.</p></details>
-<p class="catalog-status" id="catalogStatus" role="status">Loading…</p>
+<div class="browse-actions"><span>Sort:</span><button data-browse-sort="name" type="button">Course code</button><button data-browse-sort="average" type="button">Mean</button><button data-browse-sort="attain85" type="button">85%+</button><button data-browse-sort="recent" type="button">Recent</button><button id="resetBrowse" type="button">Clear filters</button></div><p class="catalog-status" id="catalogStatus" role="status">Loading…</p>
 <div aria-live="polite" class="catalog-results" id="catalogResults"></div>
 <div class="catalog-pages"><button class="outline-btn" disabled="" id="catalogPrev" type="button">← Previous</button><button class="outline-btn" disabled="" id="catalogNext" type="button">Next →</button></div>
 </div>
 </section><section class="shell dedicated-course-page" data-page="course" id="course-view">
-<div class="page-utility"><a class="back-link" href="/">← Search another course</a><a class="back-link" href="/explore">Browse catalog →</a></div>
+<form class="report-search" action="/explore"><label class="sr-only" for="reportCode">Search another course</label><input id="reportCode" name="q" type="search" placeholder="Search another course or title…"/><button class="outline-btn">Search</button></form><div class="page-utility"><a class="back-link" href="/">← Search another course</a><a class="back-link" href="/explore">Browse catalog →</a></div>
 <div class="catalog-status" id="courseViewStatus" role="status">Loading course report…</div>
 <div aria-live="polite" id="courseView"></div>
 <p class="feedback" id="courseSaveMessage" role="status"></p>
 </section>
 <section class="shell gpa-guide-section" data-page="gpa" id="gpa-guide">
 <div class="section-header"><div><span class="section-index">03 / GRADING GUIDE</span><h2>Understand your grades.</h2><p>UBC percentage letter ranges and its published example equivalencies on a 4.33 scale.</p></div></div>
-<div class="gpa-guide-grid">
+<section class="quick-gpa"><label for="quickGpa">Your percentage</label><input id="quickGpa" type="number" min="0" max="100" step="0.1" value="85"/><output id="quickGpaResult" aria-live="polite"></output><p>Illustrative UBC Arts conversion, not an official transcript GPA.</p></section><div class="gpa-guide-grid">
 <article class="gpa-guide-card"><h3>Letter grade ranges</h3><p>UBC's grading practice in most faculties.</p><table class="gpa-table"><thead><tr><th>Letter grade</th><th>Percentage</th></tr></thead><tbody id="letterGradeTable"></tbody></table></article>
 <article class="gpa-guide-card"><h3>4.33 equivalency lookup</h3><p>The <a href="https://www.arts.ubc.ca/degree-planning/academic-performance/promotion-continuation-grading/" rel="noopener noreferrer" target="_blank">UBC Faculty of Arts 4.33 table ↗</a> is percentage-specific (85% = 3.95, 86% = 4.00), not simply letter-grade cutoffs.</p><div class="gpa-table-scroller"><table class="gpa-table"><thead><tr><th>UBC percentage</th><th>4.33 equivalent</th><th>Letter</th></tr></thead><tbody id="gpaLookup"></tbody></table></div></article>
 </div>
@@ -107,7 +107,7 @@ CPSC_V 210 - 101" spellcheck="false"></textarea>
 <section class="shell source-section" data-page="data" id="coverage"><div class="section-header"><div><span class="section-index">04 / TRANSPARENCY</span><h2>Better insights. Clearer sources.</h2><p>Knowing what the data can't tell you is part of making a good decision.</p></div></div><div class="source-grid"><article><div class="source-number">01</div><h3>Real grade data, not guesses.</h3><p>UBC originally published the historical grades through PAIR reports and grade-distribution dashboards. Your local index is built from CSVs preserved in DonneyF’s community-maintained archive, not a live connection to UBC. If the local index is missing a course, Coursewise may call the UBCGrades API instead.</p></article><article><div class="source-number">02</div><h3>Mind the missing grades.</h3><p>UBC's reports suppress some small grade categories for privacy. We leave those blank rather than reverse-engineering suppressed student counts.</p></article><article><div class="source-number">03</div><h3>Historical ≠ predictive.</h3><p>Past grades vary by instructor, section and year. Use the results as context—not as a guaranteed grade or a complete difficulty score.</p></article></div>
 <div aria-labelledby="coverage-heading" class="coverage-explorer">
 <div class="coverage-toolbar"><div><h3 id="coverage-heading">Raw data coverage</h3><p>See which academic sessions have published grade averages. Empty averages remain unavailable.</p></div><label>Campus <select id="coverageCampus"><option value="UBCV">UBC Vancouver</option><option value="UBCO">UBC Okanagan</option></select></label></div>
-<p class="coverage-kpi" id="coverageSummary" role="status">Checking local dataset…</p>
+<div id="coverageMetrics" class="coverage-metrics"></div><p class="coverage-kpi" id="coverageSummary" role="status">Checking local dataset…</p>
 <div class="coverage-table-scroller" id="coverageTable"></div>
 <p class="detail-copy">These counts are raw source rows, including aggregate OVERALL rows and repeated entries. They are <strong>not</strong> counts of unique classes or evidence that every course was offered. For each year-session, this table shows only the newest available source vintage.</p>
 </div><div class="source-footer"><span>Origin: <a href="https://cio.ubc.ca/grade-distribution-report" rel="noopener noreferrer" target="_blank">UBC Grade Distribution Report ↗</a> · Archive: <a href="https://github.com/DonneyF/ubc-pair-grade-data" rel="noopener noreferrer" target="_blank">DonneyF/ubc-pair-grade-data ↗</a> · Fallback: <a href="https://ubcgrades.com/api-reference" rel="noopener noreferrer" target="_blank">UBCGrades API ↗</a></span><span>Not affiliated with the University of British Columbia</span></div></section>
