@@ -151,3 +151,18 @@ The JavaScript and Python test suites cover archive imports, grade distributions
 ---
 
 *Coursewise is an independent student project. It is not affiliated with or endorsed by the University of British Columbia. Archived data and individual instructor attributions may be incomplete or outdated.*
+
+
+## Vercel deployment
+
+Import the repository with the root directory unchanged. The default Node HTTP server export is used by Vercel, and `vercel.json` explicitly bundles the HTML, browser modules and generated data. Node.js 22 is pinned; no dependency installation beyond the default is needed. The `vercel-build` hook verifies the frontend and can generate the historical index at build time.
+
+The repository intentionally does not redistribute the grade archive. **Only configure a data source if you have permission to serve its derived grade profiles in your deployment.** In Vercel Project Settings → Environment Variables, set one of:
+
+- `COURSEWISE_PAIR_ARCHIVE_URL`: HTTPS URL to an authorized PAIR-format ZIP archive; or
+- `COURSEWISE_IMPORT_PUBLIC_PAIR=1`: import the pinned June 2026 community archive (DonneyF/ubc-pair-grade-data commit 18af317b9ded65047f8438b854317b4ff7fcb88d) if its use is authorized.
+
+Set `COURSEWISE_REQUIRE_DATA=1` to fail the build rather than silently deploy without a usable index. Redeploy after changing environment variables. Python 3 is needed on the build machine only, not at runtime. Generated files are included in the server function, not published as static assets.
+
+Check `/`, `/my-classes`, `/explore`, `/assets/app.mjs` and `/api/health` after deployment. Full historical functionality requires `mode: "local-first"` and a positive `indexedCourses` value in the health response. Also check `/api/course-search?campus=UBCV&q=CPEN%20221A`, `/api/catalog?campus=UBCV`, and `/api/coverage`. API-only mode is deliberately limited, and should not be treated as a full production release.
+

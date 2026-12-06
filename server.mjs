@@ -206,9 +206,15 @@ const server = http.createServer(async (req, res) => {
   try { decoded = decodeURIComponent(requested); } catch { return sendJSON(res, 400, { error: 'Invalid filename' }); }
   const resolved = path.resolve(root, `.${decoded}`);
   if (!resolved.startsWith(root + path.sep)) return sendJSON(res, 403, { error: 'Forbidden' });
-  if (!['.html', '.css', '.mjs', '.js', '.svg', '.json', '.txt'].includes(path.extname(resolved))) return sendJSON(res, 404, { error: 'Not found' });
+  // Only browser assets are public; never expose server code, tests or the grade archive.
+  const relative = path.relative(root, resolved);
+  const isPublicAsset = /^(assets|lib)[\\/]/.test(relative) &&
+    ['.css', '.mjs', '.js', '.svg', '.json', '.txt'].includes(path.extname(resolved));
+  if (relative !== 'index.html' && !isPublicAsset) return sendJSON(res, 404, { error: 'Not found' });
   try {
-    const original = await readFile(resolved);
+    const original = relative === 'index.html'
+      ? await readFile(new URL('./index.html', import.meta.url))
+      : await readFile(resolved);
     // The same HTML shell serves multiple URLs; set initial visibility on the server
     // so the homepage never flashes before the client-side module initializes.
     const content = requested === '/index.html'
@@ -216,7 +222,13 @@ const server = http.createServer(async (req, res) => {
       : original;
     res.writeHead(200, { 'Content-Type': mime[path.extname(resolved)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'" });
     res.end(req.method === 'HEAD' ? undefined : content);
-  } catch { sendJSON(res, 404, { error: 'Not found' }); }
+  } catch (error) {
+    if (relative === 'index.html') {
+      console.error('Coursewise HTML unavailable:', error.code || error.message);
+      return sendJSON(res, 500, { error: 'Application frontend is unavailable.' });
+    }
+    return sendJSON(res, 404, { error: 'Not found' });
+  }
 });
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   server.listen(PORT, HOST, () => {

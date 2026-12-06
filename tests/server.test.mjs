@@ -250,3 +250,16 @@ test('course search rejects oversized and invalid campus inputs',async()=>{
   const long=await fetch(`${root}/api/course-search?q=${'A'.repeat(81)}`);
   assert.equal(long.status,400);
 });
+
+test('deployment exports the Node HTTP server and keeps private files private', async () => {
+  const entry = await import('../server.mjs');
+  assert.equal(entry.default, entry.server);
+  for (const route of ['/server.mjs', '/package.json', '/data/metadata.json', '/data/coverage.json', '/tests/server.test.mjs']) {
+    assert.equal((await fetch(root + route)).status, 404, route);
+  }
+  for (const route of ['/assets/styles.css', '/assets/redesign.css', '/assets/app.mjs', '/lib/instructors.mjs']) {
+    const response = await fetch(root + route);
+    assert.equal(response.status, 200, route);
+    assert.match(response.headers.get('content-type'), /css|javascript/);
+  }
+});
