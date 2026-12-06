@@ -14,6 +14,7 @@ const $ = id => document.getElementById(id);
 const UBC_GPA_SOURCE = 'https://www.arts.ubc.ca/degree-planning/academic-performance/promotion-continuation-grading/';
 const ROUTES = { '/': 'home', '/my-classes': 'classes', '/explore': 'explore', '/course': 'course', '/gpa': 'gpa', '/data': 'data' };
 const page = ROUTES[window.location.pathname.replace(/\/$/, '') || '/'] || 'home';
+document.body.dataset.activePage=page;
 initAnalytics(page);
 for (const view of document.querySelectorAll('[data-page]')) view.classList.toggle('is-active', view.dataset.page === page);
 for (const nav of document.querySelectorAll('[data-nav]')) {
@@ -21,6 +22,41 @@ for (const nav of document.querySelectorAll('[data-nav]')) {
   nav.classList.toggle('active', active);
   if (active) nav.setAttribute('aria-current', 'page');
 }
+const viewOptions={course:['instructors','grades','history'],classes:['classes','goals','standing']};
+function currentView(kind){
+ const v=new URLSearchParams(location.search).get('view');
+ if(viewOptions[kind].includes(v))return v;
+ if(kind==='course'&&['#course-distribution','#more-historical-stats'].includes(location.hash))return 'grades';
+ if(kind==='course'&&location.hash==='#historical-trends')return 'history';
+ return viewOptions[kind][0];
+}
+function viewHref(kind,view){
+ const u=new URL(location.href);u.searchParams.delete('instructor');u.hash='';
+ if(view===viewOptions[kind][0])u.searchParams.delete('view');else u.searchParams.set('view',view);
+ return u.pathname+u.search;
+}
+function applyWorkspaceView(){
+ const view=currentView('classes');
+ document.querySelector('.workspace-dashboard').dataset.workspaceActive=view;
+ for(const link of document.querySelectorAll('.view-tabs [data-workspace-view]')){
+ if(link.dataset.workspaceView===view)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+ }
+}
+function navigateView(kind,view){
+ if(!viewOptions[kind].includes(view))return;
+ if(currentView(kind)!==view)history.pushState(null,'',viewHref(kind,view));
+ if(kind==='course')renderDedicated();else applyWorkspaceView();
+ document.querySelector('[data-'+(kind==='course'?'course':'workspace')+'-view="'+view+'"]')?.focus({preventScroll:true});
+ window.scrollTo({top:0,behavior:'instant'});
+}
+document.addEventListener('click',e=>{
+ const link=e.target.closest('[data-course-view],[data-workspace-view]');
+ if(!link||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;
+ e.preventDefault();
+ if(link.dataset.courseView&&page==='course')navigateView('course',link.dataset.courseView);
+ if(link.dataset.workspaceView&&page==='classes')navigateView('classes',link.dataset.workspaceView);
+});
+window.addEventListener('popstate',()=>{if(page==='course')renderDedicated();if(page==='classes')applyWorkspaceView()});
 const courseUrl = c => `/course?${new URLSearchParams({campus:c.campus,subject:c.subject,course:c.course})}`;
 const STORAGE_KEY = 'coursewise:schedule:v1';
 const LINEUPS_STORAGE = 'coursewise:semester-lineups:v1';
@@ -142,9 +178,9 @@ function render() {
   $('newLineup').disabled=lineups.length>=MAX_LINEUPS;
   $('deleteLineup').disabled=lineups.length===1;
   const importer=$('importCard');
-  if(importer)importer.hidden=courses.length>0&&!importOpen;
+  if(importer)importer.hidden=!importOpen;
   const importButton=$('importToggle');
-  if(importButton){importButton.hidden=courses.length===0;importButton.textContent=importer?.hidden?'Import Workday':'Close import';importButton.setAttribute('aria-expanded',String(!importer?.hidden));}
+  if(importButton){importButton.hidden=false;importButton.textContent=importer?.hidden?'Import Workday':'Close import';importButton.setAttribute('aria-expanded',String(!importer?.hidden));}
   $('courseCount').textContent = courses.length;
   // Grade Goals remains visible alongside the course list; no jump link needed.
   $('courseEmpty').hidden = courses.length > 0;
@@ -163,7 +199,7 @@ function render() {
   $('compareStrip').hidden = selected.size === 0;
   $('compareText').textContent = `${selected.size} selected for comparison (max 4)`;
   if (!$('comparePanel').hidden) renderComparison();
-  if (page === 'classes') {renderPlanner();renderCompleted();}
+  if (page === 'classes') {renderPlanner();renderCompleted();applyWorkspaceView();}
 }
 
 const fmtCount = n => n == null ? '—' : n.toLocaleString();
@@ -203,7 +239,7 @@ function latestTermSummary(profile) {
 function renderCourseOverview(profile) {
   const {latest}=latestTermSummary(profile);
   const metric=(label,grade)=>`<div class="overview-cell"><span>${label}</span><div><strong>${fmtPercent(grade)}</strong>${gpaNote(grade)}</div></div>`;
-  return `<section class="course-overview summary-ribbon" aria-label="Course average summary">${metric('Recent average',profile?.average5)}${metric('Latest '+escapeHTML(latest?.yearsession||'term'),latest?.average)}${metric('All-time average',profile?.average)}</section><p class="ribbon-note"><a href="/gpa">GPA equivalents · UBC Arts 4.33 scale</a></p>`;
+  return `<section class="course-overview summary-ribbon" aria-label="Course average summary">${metric('5-year average',profile?.average5)}${metric('Latest '+escapeHTML(latest?.yearsession||'term'),latest?.average)}${metric('All-time average',profile?.average)}</section><p class="ribbon-note"><a href="/gpa">GPA equivalents · UBC Arts 4.33 scale</a></p>`;
 }
 function renderCourseTrend(profile){
   const n=profile?.history?.length??0;
@@ -366,9 +402,10 @@ function renderInstructorComparison(profile, key) {
   else if (state.sort === 'latest') filtered.sort((a,b) => (b.latest||'').localeCompare(a.latest||'') || b.graded - a.graded);
   else if (state.sort === 'name') filtered.sort((a,b) => a.name.localeCompare(b.name));
   const shown = filtered;
+  const rosterClass=filtered.length>4&&!state.showAll&&!state.query?'instructor-scroll roster-preview':'instructor-scroll';
   const termOpts = terms.map(term=>`<option value="${escapeHTML(term)}" ${state.period===term?'selected':''}>${escapeHTML(term)}</option>`).join('');
   const periodText = state.period==='recent' ? 'Most recent five academic years represented in retained sections' : state.period==='all' ? 'All retained sections' : state.period;
-  const table=shown.length?`<div class="instructor-scroll"><table class="instructor-table instructor-roster-table"><thead><tr><th title="Compare up to two instructors">Compare</th><th><button type="button" data-sort-instructor="name">Instructor ↕</button></th><th><button type="button" data-sort-instructor="mean">Mean ↕</button></th><th title="Arithmetic difference in same-term section averages, not relative change">vs. course</th><th title="Graded / attributed sections">Sections</th></tr></thead><tbody>${shown.map(group=>{
+  const table=shown.length?`<div class="${rosterClass}"><table class="instructor-table instructor-roster-table"><thead><tr><th title="Compare up to two instructors">Compare</th><th><button type="button" data-sort-instructor="name">Instructor ↕</button></th><th><button type="button" data-sort-instructor="mean">Mean ↕</button></th><th title="Arithmetic difference in same-term section averages, not relative change">vs. course</th><th title="Graded / attributed sections">Sections</th></tr></thead><tbody>${shown.map(group=>{
     const selected=state.picks.includes(group.name),delta=fmtDelta(group.difference);
     return `<tr class="${state.featureName===group.name?'instructor-selected-row':''}"><td><input type="checkbox" data-instructor-pick="${escapeHTML(key)}" value="${escapeHTML(group.name)}" aria-label="Compare ${escapeHTML(group.name)}" ${selected?'checked':''} ${!selected&&state.picks.length>=2?'disabled title="Maximum two instructors"':''}/></td><td><button type="button" class="instructor-name" data-instructor-focus="${escapeHTML(key)}" data-instructor-name="${escapeHTML(group.name)}" aria-pressed="${state.featureName===group.name}">${escapeHTML(group.name)}</button></td><td><strong>${fmtPercent(group.average)}</strong>${gpaNote(group.average,true)}</td><td class="${!Number.isFinite(group.difference)||Math.abs(group.difference)<0.05?'delta-neutral':group.difference>0?'delta-positive':'delta-negative'}" title="Same-term reference: ${fmtPercent(group.referenceAverage)} across ${group.referenceSections} sections"><strong>${delta}</strong></td><td>${group.graded}/${group.sections}</td></tr>`
   }).join('')}</tbody></table></div>`:'<p class="notice-text">No matching instructors.</p>';
@@ -380,7 +417,7 @@ function renderInstructorComparison(profile, key) {
   const report = renderInstructorSectionReport(profile,key,state);
   const comparisons=active.length?`<div class="instructor-compare-grid">${active.map((group,index)=>`<article class="instructor-compare-card"><strong><span class="compare-swatch series-${index}"></span>${escapeHTML(group.name)}</strong><div class="inspector-metric"><b>${fmtPercent(group.average)}</b>${gpaNote(group.average)}</div><small>${fmtCount(group.distribution.total)} grades · ${group.distribution.sections}/${group.sections} complete sections</small><button type="button" class="text-button" data-instructor-report="${escapeHTML(key)}" data-instructor-name="${escapeHTML(group.name)}">History →</button></article>`).join('')}</div><div class="grouped-comparison-plot">${groupedInstructorDistributionSvg(active.map(g=>({name:g.name,percentages:g.distribution.percentages,counts:g.distribution.counts})))}</div>`:'';
   return `<section class="instructor-panel" id="instructor-comparison" aria-labelledby="instructor-title"><div class="instructor-head"><h3 id="instructor-title">Instructors</h3><div class="instructor-controls"><select aria-label="Period" data-instructor-period="${escapeHTML(key)}"><option value="recent" ${state.period==='recent'?'selected':''}>Last 5 years</option><option value="all" ${state.period==='all'?'selected':''}>All years</option>${termOpts}</select><select aria-label="Sort instructors" data-instructor-sort="${escapeHTML(key)}"><option value="sections" ${state.sort==='sections'?'selected':''}>Most sections</option><option value="mean" ${state.sort==='mean'?'selected':''}>Highest mean</option><option value="latest" ${state.sort==='latest'?'selected':''}>Latest</option><option value="name" ${state.sort==='name'?'selected':''}>Name A–Z</option></select></div></div>
-    <div class="instructor-workbench"><div class="instructor-roster"><div class="roster-search"><input type="search" aria-label="Find instructor" data-instructor-query="${escapeHTML(key)}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/><span>${filtered.length} instructors</span></div>${table}<p class="roster-help">Select a name or check two to compare.</p></div><div class="instructor-inspector" id="selected-instructor-comparison">${state.showCompare&&active.length===2?`<div class="inspector-title"><h4>Comparison</h4><button type="button" class="text-button" data-instructor-toggle-compare="${escapeHTML(key)}">Clear</button></div>${comparisons}`:featureMarkup}</div></div>
+    <div class="instructor-workbench"><div class="instructor-roster"><div class="roster-search"><input type="search" aria-label="Find instructor" data-instructor-query="${escapeHTML(key)}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/><span>${filtered.length} instructors</span></div>${table}${filtered.length>4&&!state.query?`<button type="button" class="roster-more text-button" data-instructor-more="${escapeHTML(key)}">${state.showAll?'Show fewer instructors':`All ${filtered.length} instructors ↓`}</button>`:""}<p class="roster-help">Select a name or check two to compare.</p></div><div class="instructor-inspector" id="selected-instructor-comparison">${state.showCompare&&active.length===2?`<div class="inspector-title"><h4>Comparison</h4><button type="button" class="text-button" data-instructor-toggle-compare="${escapeHTML(key)}">Clear</button></div>${comparisons}`:featureMarkup}</div></div>
     ${report}
     <details class="instructor-method"><summary>About these grades</summary><p>Same-term mean differences are arithmetic percentage-grade gaps, not relative changes. Includes the instructor’s own sections; only complete published bins are used for distributions. Shared attribution and incomplete records limit interpretation. <a href="/data">Methodology</a></p></details>
   </section>`;
@@ -409,7 +446,7 @@ function renderCourse(c, standalone = false) {
   <label class="lineup-cell"><span class="row-field-label">Credits</span><input data-inline-credits="${escapeHTML(key)}" aria-label="Credits for ${escapeHTML(courseLabel(c))}" type="number" min="0.5" max="18" step="0.5" value="${options.credits}"/></label>
   <label class="lineup-cell"><span class="row-field-label">Grade %</span><input data-inline-grade="${escapeHTML(key)}" aria-label="Grade percentage for ${escapeHTML(courseLabel(c))}" type="number" min="0" max="100" step="0.1" placeholder="Auto" value="${grade}"/></label>
   <label class="lineup-done"><span class="row-field-label">Done</span><input aria-label="Completed ${escapeHTML(courseLabel(c))}" data-inline-complete="${escapeHTML(key)}" type="checkbox" ${options.completed?'checked':''}/></label>
-  <div class="lineup-actions">${options.fixedGrade!=null?`<button type="button" class="lineup-reset" data-inline-reset="${escapeHTML(key)}" aria-label="Reset grade for ${escapeHTML(courseLabel(c))}">Reset</button>`:""}<label class="compare-label"><input type="checkbox" data-select="${escapeHTML(key)}" ${selected.has(key)?'checked':''}/> Compare</label><button class="lineup-swap-button" data-swap-start="${escapeHTML(key)}" type="button">Swap</button><button class="remove-course" data-remove="${escapeHTML(key)}" type="button" aria-label="Remove ${escapeHTML(courseLabel(c))}">✕</button></div>
+  <div class="lineup-actions"><details class="course-row-menu"><summary aria-label="Actions for ${escapeHTML(courseLabel(c))}">⋯</summary><div class="course-row-menu-content">${options.fixedGrade!=null?`<button type="button" class="lineup-reset" data-inline-reset="${escapeHTML(key)}" aria-label="Reset grade for ${escapeHTML(courseLabel(c))}">Reset</button>`:""}<label class="compare-label"><input type="checkbox" data-select="${escapeHTML(key)}" ${selected.has(key)?'checked':''}/> Compare</label><button class="lineup-swap-button" data-swap-start="${escapeHTML(key)}" type="button">Swap</button><button class="remove-course" data-remove="${escapeHTML(key)}" type="button" aria-label="Remove ${escapeHTML(courseLabel(c))}">Remove</button></div></details></div>
   
 </article>`;
   }
@@ -421,20 +458,20 @@ function renderCourse(c, standalone = false) {
   const partial=profile?.coverage?.partialYearsessions??0;
   const warnings=partial ? `<div class="data-warning">${partial} recorded term${partial===1?'':'s'} contain unpublished section averages; term means use only available entries.</div>` : '';
   const details=`<div class="course-detail">
-    ${renderInstructorComparison(profile,key)}
-    ${renderDistribution(profile,key)}
-    ${renderCourseTrend(profile)}
+    ${currentView("course")==="instructors"?renderInstructorComparison(profile,key):""}
+    ${currentView("course")==="grades"?renderDistribution(profile,key):""}
+    ${currentView("course")==="history"?`${renderCourseTrend(profile)}
     <section class="historical-stat-summary" id="more-historical-stats" aria-label="Historical course-average extremes"><div class="section-stats-title"><h4>Highest and lowest course-term averages</h4><span>Across published academic sessions</span></div><div class="secondary-stat-grid"><div><span>Highest course-term mean</span><strong>${fmtPercent(profile?.high)}</strong>${gpaNote(profile?.high)}</div><div><span>Lowest course-term mean</span><strong>${fmtPercent(profile?.low)}</strong>${gpaNote(profile?.low)}</div></div></section>
     ${warnings}${related}
     <details class="detail-collapse"><summary>Historical sections (up to 20 shown)</summary>${sectionTable}<p class="detail-copy">Historical section identifiers and teaching assignments may differ today.</p></details>
     <details class="detail-collapse"><summary>Recorded teaching team</summary><div class="educator-list">${teaching}</div></details>
-    <p class="detail-copy">Data source: ${escapeHTML(profile?.source?.stats||'unavailable')}. ${profile?.coverage?.yearsessions??0} terms with published averages. Suppressed grade bins are never estimated. <a href="${UBC_GPA_SOURCE}" target="_blank" rel="noopener noreferrer">UBC 4.33 conversion source ↗</a>.</p>
+    <p class="detail-copy">Data source: ${escapeHTML(profile?.source?.stats||'unavailable')}. ${profile?.coverage?.yearsessions??0} terms with published averages. Suppressed grade bins are never estimated. <a href="${UBC_GPA_SOURCE}" target="_blank" rel="noopener noreferrer">UBC 4.33 conversion source ↗</a>.</p>`:""}
   </div>`;
   return `<article class="course-item standalone-course" data-key="${escapeHTML(key)}">
     <div class="course-head"><div class="course-title-block"><strong>${escapeHTML(courseLabel(c))}</strong><small>${escapeHTML(profile?.title||'Historical course overview')}${section}</small></div><button class="outline-btn add-explored" type="button" data-add-explored="${escapeHTML(key)}">+ My Classes</button></div>
     <div class="course-data-availability">${error||pending||profile?.average==null?status:""}${coverageHint}</div>
     ${renderCourseOverview(profile)}
-    ${profile?.recentSections?.length ? '<nav class="course-quicklinks" aria-label="Course report sections"><a href="#instructor-comparison">Instructors</a><a href="#course-distribution">Distribution</a><a href="#historical-trends">Trends</a><a href="#more-historical-stats">Statistics</a></nav>' : ''}
+    <nav class="view-tabs" aria-label="Course report views">${[["instructors","Instructors"],["grades","Grades"],["history","History"]].map(([v,label])=>`<a href="${escapeHTML(viewHref("course",v))}" data-course-view="${v}" ${currentView("course")===v?'aria-current="page"':""}>${label}</a>`).join("")}</nav>
     ${details}
   </article>`;
 }
@@ -487,7 +524,7 @@ $('newLineup').addEventListener('click',()=>{
   if(lineups.length>=MAX_LINEUPS)return;
   const id=`option-${Date.now().toString(36)}-${lineups.length}`;
   save();
-  lineups.push(makeLineup(id,`Option ${lineups.length+1}`));
+  lineups.push(makeLineup(id,`Semester ${lineups.length+1}`));
   activateLineup(id);
 });
 $('duplicateLineup').addEventListener('click',()=>{
@@ -1004,12 +1041,14 @@ const writeLocal=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value
 const recentKey='coursewise:recent-public-courses',campusKey='coursewise:preferred-campus';
 const storedCampus=readLocal(campusKey,'UBCV');if(['UBCV','UBCO'].includes(storedCampus))$('homeCampus').value=storedCampus;
 $('homeCampus').addEventListener('change',()=>writeLocal(campusKey,$('homeCampus').value));
-const recents=()=>{const v=readLocal(recentKey,[]);return Array.isArray(v)?v.filter(c=>c&&validApiPath(c.campus,c.subject,c.course)).slice(0,6):[]};
-function renderRecents(){const rows=recents();$('recentCourses').hidden=!rows.length;$('recentCourseLinks').innerHTML=rows.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><strong>${escapeHTML(courseLabel(c))}</strong><small>${escapeHTML(c.campus==='UBCV'?'Vancouver':'Okanagan')}</small></a>`).join('')}
+const recents=()=>{const v=readLocal(recentKey,[]);return Array.isArray(v)?v.filter(c=>c&&validApiPath(c.campus,c.subject,c.course)).slice(0,4):[]};
+function renderRecents(){const rows=recents();$('recentCourses').hidden=!rows.length;$('recentCourseLinks').innerHTML=rows.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><strong>${escapeHTML(courseLabel(c))}</strong>${c.campus==='UBCO'?'<small>UBCO</small>':''}</a>`).join('')}
 if(page==='course'&&detailedCourse){const c=detailedCourse;writeLocal(recentKey,[{campus:c.campus,subject:c.subject,course:c.course},...recents().filter(x=>courseKey(x)!==courseKey(c))].slice(0,6))}
 renderRecents();$('clearRecent').addEventListener('click',()=>{writeLocal(recentKey,[]);renderRecents()});
 // Close disclosure menus when leaving them, including keyboard dismissal.
 const menus=[...document.querySelectorAll('.nav-more,.lineup-more,.filter-menu')];
+document.addEventListener('pointerdown',e=>{for(const m of document.querySelectorAll('.course-row-menu[open]'))if(!m.contains(e.target))m.open=false});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')for(const m of document.querySelectorAll('.course-row-menu[open]')){m.open=false;m.querySelector('summary')?.focus()}});
 document.addEventListener('pointerdown',e=>{for(const menu of menus)if(menu.open&&!menu.contains(e.target))menu.open=false});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const menu of menus)if(menu.open){menu.open=false;menu.querySelector('summary')?.focus()}}});
 for(const menu of menus){menu.addEventListener('click',e=>{if(e.target.closest('a,button'))menu.open=false});menu.addEventListener('focusout',()=>queueMicrotask(()=>{if(menu.open&&!menu.contains(document.activeElement))menu.open=false}))}
@@ -1089,10 +1128,11 @@ function renderPlanner() {
   if (page !== 'classes') return;
   const panel = $('gradePlanner');
   panel.hidden = courses.length === 0;
-  $('semesterGlance').hidden=courses.length===0;
-  if (!courses.length) return;
+  $('emptyGoals').hidden=courses.length>0;
+  $('semesterGlance').hidden=false;
   const target = validGrade(plannerSettings.target) ? plannerSettings.target : 80;
   $('plannerTarget').value = String(target);
+  if(!courses.length){$('glanceTarget').innerHTML=gpaNote(target);$('glancePlanned').textContent='—';$('glanceBaseline').textContent='—';return;}
   const models = planModels();
   const plan = calculateGradePlan(models, target);
   $('glanceTarget').innerHTML=gpaNote(target);$('glancePlanned').innerHTML=fmtPlanner(plan.achieved)+gpaNote(plan.achieved,true);$('glanceBaseline').innerHTML=fmtPlanner(plan.baseline)+gpaNote(plan.baseline,true);
