@@ -1,7 +1,7 @@
 name: Redesign data checks
 on:
   push:
-    branches: [redesign-indigo]
+    branches: [redesign-indigo, redesign-structural]
 permissions:
   contents: read
 jobs:

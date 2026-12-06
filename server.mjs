@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { validApiPath } from './lib/grades.mjs';
 import { chooseDistribution } from './lib/planner.mjs';
-import { findCourseMatches } from './lib/course-search.mjs';
+import { findCourseMatches, autocompleteCourses } from './lib/course-search.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -144,7 +144,7 @@ const server = http.createServer(async (req, res) => {
     const q=url.searchParams.get('q')||'';
     if(!/^(UBCV|UBCO)$/.test(campus)||q.length>80)return sendJSON(res,400,{error:'Invalid course search.'});
     if(!localIndex)return sendJSON(res,503,{error:'Course search requires the complete local grade archive. Download the with-data version or import the source dataset.'});
-    return sendJSON(res,200,findCourseMatches(catalog,campus,q));
+    return sendJSON(res,200,url.searchParams.get('mode')==='autocomplete'?autocompleteCourses(catalog,campus,q):findCourseMatches(catalog,campus,q));
   }
   if (url.pathname === '/api/course') {
     const campus = url.searchParams.get('campus') || '';
