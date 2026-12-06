@@ -8,3 +8,7 @@ data/*.json.gz
 
 assets/fonts/
 preview-screenshots/
+
+# Generated client-only static delivery output
+/public/assets/
+/public/lib/

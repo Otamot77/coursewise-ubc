@@ -1,5 +1,4 @@
 import { parseSchedule, normalizeSavedCourses, courseKey, courseLabel } from '../lib/schedule.mjs';
-import { parseWorkdayXlsx } from '../lib/workday-xlsx.mjs';
 import { normalizeProfile, fmtPercent, historyRange, recentChange, GRADE_BANDS, GPA_EQUIVALENCIES, gpaEquivalency, aggregateDistributions, validApiPath } from '../lib/grades.mjs';
 import { calculateGradePlan, chooseDistribution, DEFAULT_CREDITS, validCredits, validGrade } from '../lib/planner.mjs';
 import { compareInstructors, availableInstructorTerms, instructorReport } from '../lib/instructors.mjs';
@@ -232,6 +231,7 @@ let catalogPage = 1;
 let catalogLast = null;
 let catalogDelay = null;
 let catalogRequest = 0;
+let catalogController;
 
 function renderHistory(profile) {
   if (!profile?.history?.length) return '<p class="notice-text">No published course-average history.</p>';
@@ -698,6 +698,7 @@ $('scheduleFile').addEventListener('change', async e => {
   try {
     if (/\.xlsx$/i.test(file.name)) {
       // Parse locally: never upload a Workday spreadsheet or retain personal columns.
+      const {parseWorkdayXlsx}=await import('../lib/workday-xlsx.mjs');
       const parsed = await parseWorkdayXlsx(file, $('campusSelect').value);
       if (!parsed.length) {
         message('No UBC course codes were found in this Excel export. Confirm it includes course identifiers such as CPSC_V 110 or MATH 100, or paste the course list instead.', true);
@@ -889,13 +890,15 @@ function renderDedicated() {
 }
 async function browseCatalog() {
   const request = ++catalogRequest;
+  catalogController?.abort();
+  const controller=catalogController=new AbortController();
   const params = new URLSearchParams({ campus:$('browseCampus').value, subjectPrefix:$('browseSubject').value.trim().toUpperCase(), level:$('browseLevel').value, q:$('browseSearch').value.trim(), sort:$('browseSort').value, min85:$('browseMin85').value, recentComplete:$('browseRecentComplete').checked?'1':'', maxRange:$('browseMaxRange').value, page:String(catalogPage) });
   try{sessionStorage.setItem('coursewise:browse-state',params.toString())}catch{}
   document.querySelectorAll('[data-browse-sort]').forEach(b=>{b.classList.toggle('sort-active',b.dataset.browseSort===$('browseSort').value);b.setAttribute('aria-pressed',String(b.dataset.browseSort===$('browseSort').value))});
   $('filterCount').textContent=[!!$('browseMin85').value,!!$('browseMaxRange').value,$('browseRecentComplete').checked].filter(Boolean).length||'';
   $('catalogStatus').textContent = 'Searching courses…';
   try {
-    const response = await fetch(`/api/catalog?${params}`);
+    const response = await fetch(`/api/catalog?${params}`,{signal:controller.signal});
     const data = await response.json();
     if (request !== catalogRequest) return;
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
@@ -915,7 +918,7 @@ async function browseCatalog() {
 $('catalogResults').addEventListener('click',e=>{if(e.target.closest('[data-retry-catalog]'))browseCatalog()});
 document.querySelectorAll('[data-browse-sort]').forEach(button=>button.addEventListener('click',()=>{$('browseSort').value=button.dataset.browseSort;queueCatalog()}));
 $('resetBrowse').addEventListener('click',()=>{for(const id of ['browseSearch','browseSubject','browseLevel','browseMin85','browseMaxRange'])$(id).value='';$('browseRecentComplete').checked=false;$('browseSort').value='recent';queueCatalog()});
-function queueCatalog() { recordUsage('browse_filter');catalogPage=1; clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 180); }
+function queueCatalog() { recordUsage('browse_filter');catalogPage=1; ++catalogRequest; catalogController?.abort(); clearTimeout(catalogDelay); catalogDelay=setTimeout(browseCatalog, 120); }
 $('browseSearch').addEventListener('input',queueCatalog);
 $('browseCampus').addEventListener('change',()=>{ $('browseSubject').value=''; queueCatalog(); });
 $('browseSubject').addEventListener('input',queueCatalog);
@@ -1059,12 +1062,22 @@ function renderRecents(){const rows=recents();$('recentCourses').hidden=!rows.le
 if(page==='course'&&detailedCourse){const c=detailedCourse;writeLocal(recentKey,[{campus:c.campus,subject:c.subject,course:c.course},...recents().filter(x=>courseKey(x)!==courseKey(c))].slice(0,6))}
 renderRecents();$('clearRecent').addEventListener('click',()=>{writeLocal(recentKey,[]);renderRecents()});
 // Close disclosure menus when leaving them, including keyboard dismissal.
-const menus=[...document.querySelectorAll('.nav-more,.lineup-more,.filter-menu')];
+const menus=[...document.querySelectorAll('.nav-more,.lineup-more')];
+const filterMenu=document.querySelector('.filter-menu');
+// Native select popups may temporarily transfer focus outside the page. Never
+// close a form disclosure on blur; only explicit dismissals or outside presses.
+if(filterMenu){
+ const trigger=filterMenu.querySelector('summary');
+ const close=()=>{filterMenu.open=false;trigger.focus({preventScroll:true})};
+ filterMenu.addEventListener('click',e=>{if(e.target.closest('[data-filter-done]'))close();if(e.target.closest('[data-filter-clear]'))$('resetBrowse').click()});
+ document.addEventListener('pointerdown',e=>{if(filterMenu.open&&!e.composedPath().includes(filterMenu)&&!e.target.closest('#resetBrowse'))filterMenu.open=false});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&filterMenu.open&&!['SELECT','OPTION'].includes(document.activeElement?.tagName)){e.preventDefault();close()}});
+}
 document.addEventListener('pointerdown',e=>{for(const m of document.querySelectorAll('.course-row-menu[open]'))if(!m.contains(e.target))m.open=false});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')for(const m of document.querySelectorAll('.course-row-menu[open]')){m.open=false;m.querySelector('summary')?.focus()}});
 document.addEventListener('pointerdown',e=>{for(const menu of menus)if(menu.open&&!menu.contains(e.target))menu.open=false});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const menu of menus)if(menu.open){menu.open=false;menu.querySelector('summary')?.focus()}}});
-for(const menu of menus){menu.addEventListener('click',e=>{if(e.target.closest('a,button'))menu.open=false});menu.addEventListener('focusout',()=>queueMicrotask(()=>{if(menu.open&&!menu.contains(document.activeElement))menu.open=false}))}
+for(const menu of menus){menu.addEventListener('click',e=>{if(e.target.closest('a,button'))menu.open=false})}
 
 function setupCourseAutocomplete(formId,inputId,campusId,messageId){
  const form=$(formId),input=$(inputId),campus=$(campusId),panel=$(messageId);

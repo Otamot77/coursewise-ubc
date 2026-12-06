@@ -20,7 +20,12 @@ let localMetadata = null;
 let localCoverage = null;
 let catalog = [];
 let catalogSubjects = { UBCV: [], UBCO: [] };
-try {
+let initialized=false, catalogInitialized=false;
+function ensureData(res) {
+ if(initialized)return;
+ initialized=true;
+ const started=performance.now();
+ try {
   const indexFile = path.join(root, 'data', 'course-index.json.gz');
   if (existsSync(indexFile)) {
     localIndex = JSON.parse(gunzipSync(readFileSync(indexFile)));
@@ -28,6 +33,18 @@ try {
     if (existsSync(metaFile)) localMetadata = JSON.parse(readFileSync(metaFile, 'utf8'));
     const coverageFile = path.join(root, 'data', 'coverage.json');
     if (existsSync(coverageFile)) localCoverage = JSON.parse(readFileSync(coverageFile, 'utf8'));
+    console.log(`Loaded ${Object.keys(localIndex).length} local PAIR course profiles.`);
+  }
+} catch (error) {
+  console.error('Local grade index could not be loaded; using the public API:', error.message);
+  localIndex = null;
+ }
+ res?.setHeader('Server-Timing', 'archive;dur='+ (performance.now()-started).toFixed(1));
+}
+function ensureCatalog(res){
+ ensureData(res);
+ if(!localIndex||catalogInitialized)return;
+ const started=performance.now();
     catalog = Object.entries(localIndex).map(([key, profile]) => {
       const [campus, subject, course] = key.split(':');
       const title = profile.stats?.course_title || '';
@@ -48,11 +65,10 @@ try {
       UBCV: [...new Set(catalog.filter(c => c.campus === 'UBCV').map(c => c.subject))].sort(),
       UBCO: [...new Set(catalog.filter(c => c.campus === 'UBCO').map(c => c.subject))].sort()
     };
-    console.log(`Loaded ${Object.keys(localIndex).length} local PAIR course profiles.`);
-  }
-} catch (error) {
-  console.error('Local grade index could not be loaded; using the public API:', error.message);
-  localIndex = null;
+
+ catalogInitialized=true;
+ const timing=res?.getHeader('Server-Timing');
+ res?.setHeader('Server-Timing',(timing?timing+', ':'')+'catalog;dur='+ (performance.now()-started).toFixed(1));
 }
 
 const INITIAL_ROUTES = Object.freeze({ '/': 'home', '/my-classes': 'classes', '/explore': 'explore', '/course': 'course', '/gpa': 'gpa', '/data': 'data' });
@@ -120,8 +136,10 @@ async function profile(campus, subject, course) {
   return { ...values, sources, fetchedAt: new Date().toISOString() };
 }
 
-const sendJSON = (res, code, body) => {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+const sendJSON = (res, code, body, cachePublic=false) => {
+  const headers={ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cachePublic && code===200 ? 'public, max-age=0, must-revalidate' : 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  if(cachePublic && code===200)headers['Vercel-CDN-Cache-Control']='public, s-maxage=3600';
+  res.writeHead(code, headers);
   res.end(JSON.stringify(body));
 };
 let analyticsWindow=0,analyticsCount=0;
@@ -143,6 +161,7 @@ const server = http.createServer(async (req, res) => {
     const campus=url.searchParams.get('campus')||'UBCV';
     const q=url.searchParams.get('q')||'';
     if(!/^(UBCV|UBCO)$/.test(campus)||q.length>80)return sendJSON(res,400,{error:'Invalid course search.'});
+    ensureCatalog(res);
     if(!localIndex)return sendJSON(res,503,{error:'Course search requires the complete local grade archive. Download the with-data version or import the source dataset.'});
     return sendJSON(res,200,url.searchParams.get('mode')==='autocomplete'?autocompleteCourses(catalog,campus,q):findCourseMatches(catalog,campus,q));
   }
@@ -153,21 +172,23 @@ const server = http.createServer(async (req, res) => {
     if (!validApiPath(campus, subject, course)) return sendJSON(res, 400, { error: 'Expected campus (UBCV/UBCO), subject and course.' });
     const key = `${campus}/${subject}/${course}`;
     try {
+      ensureData(res);
       const localProfile = localIndex?.[`${campus}:${subject}:${course}`];
       if (localProfile) return sendJSON(res, 200, { ...localProfile,
         sources: { stats: 'local PAIR CSV', history: 'local PAIR CSV', teachingTeam: 'local PAIR CSV' },
-        fetchedAt: localMetadata?.generatedAt ?? null });
+        fetchedAt: localMetadata?.generatedAt ?? null },true);
       // A fabricated code must never fall through to an empty-looking course report.
       if(localIndex)return sendJSON(res,404,{error:'Course not found in the local grade archive.'});
       const cached = cache.get(key);
       if (cached && Date.now() - cached.time < TTL) return sendJSON(res, 200, cached.data);
       const data = await profile(campus, subject, course);
       if(data.stats==null && data.history==null && data.teachingTeam==null)return sendJSON(res,404,{error:'No historical course record found.'});
-      if (data.sources.stats !== 'error') cache.set(key, { time: Date.now(), data });
+      if (data.sources.stats !== 'error') { if(cache.size>=256)cache.delete(cache.keys().next().value);cache.set(key, { time: Date.now(), data }); }
       return sendJSON(res, 200, data);
     } catch (err) { return sendJSON(res, 503, { error: err.message }); }
   }
   if (url.pathname === '/api/catalog') {
+    ensureCatalog(res);
     if (!localIndex) return sendJSON(res, 404, { error: 'Course catalog needs the locally imported PAIR dataset. See README for import instructions.' });
     const campus = url.searchParams.get('campus') || 'UBCV';
     const subject = (url.searchParams.get('subject') || '').trim().toUpperCase();
@@ -203,16 +224,17 @@ const server = http.createServer(async (req, res) => {
     });
   }
   if (url.pathname === '/api/coverage') {
+    ensureData(res);
     if (!localIndex || !localCoverage) return sendJSON(res, 404, { error: 'Local coverage dataset has not been imported.' });
-    return sendJSON(res, 200, { metadata: localMetadata, sessions: localCoverage.sessions });
+    return sendJSON(res, 200, { metadata: localMetadata, sessions: localCoverage.sessions },true);
   }
-  if (url.pathname === '/api/health') return sendJSON(res, 200, {
+  if (url.pathname === '/api/health') { ensureData(res); return sendJSON(res, 200, {
     ok: true, source: localIndex ? 'Local UBC PAIR CSV + API fallback' : 'UBCGrades API',
     indexedCourses: localIndex ? Object.keys(localIndex).length : 0,
     coursesWithPublishedAverages: localMetadata?.coursesWithAnyPublishedAverage ?? null,
     latestDataset: localCoverage?.sessions?.reduce((latest, item) => latest > item.yearsession ? latest : item.yearsession, '') ?? null,
     mode: localIndex ? 'local-first' : 'live'
-  });
+  }); }
   const requested = ['/', '/my-classes', '/explore', '/course', '/gpa', '/data'].includes(url.pathname) ? '/index.html' : url.pathname;
   let decoded;
   try { decoded = decodeURIComponent(requested); } catch { return sendJSON(res, 400, { error: 'Invalid filename' }); }

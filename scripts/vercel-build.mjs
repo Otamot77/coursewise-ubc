@@ -1,6 +1,6 @@
 // Vercel build hook. Generated archives stay out of Git and public static assets.
 import { existsSync, statSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,3 +42,28 @@ if (dataReady()) {
 for (const file of ['index.html', 'assets/app.mjs', 'assets/styles.css', 'assets/redesign.css', 'assets/indigo.css', 'assets/structural.css', 'assets/theme-init.js', 'assets/analytics.mjs', 'assets/fonts/geist-latin-wght-normal.woff2', 'lib/instructors.mjs']) {
   if (!existsSync(path.join(root, file))) throw new Error('Missing required frontend file: ' + file);
 }
+
+/* Explicit client-only allowlist. The raw grade index, server, tests and analytics
+   validation code are never copied into public. */
+const publicFiles = [
+ 'assets/app.mjs','assets/analytics.mjs','assets/theme-init.js','assets/styles.css','assets/redesign.css','assets/indigo.css','assets/structural.css','assets/favicon.svg','assets/fonts/geist-latin-wght-normal.woff2',
+ 'lib/schedule.mjs','lib/workday-xlsx.mjs','lib/grades.mjs','lib/planner.mjs','lib/instructors.mjs','lib/comparison.mjs','lib/passport.mjs','lib/lineups.mjs','lib/charts.mjs','lib/completed.mjs'
+];
+// Include only transitive client imports from the approved modules.
+const copied=new Set(publicFiles);
+for(const file of publicFiles){
+ if(!file.endsWith('.mjs'))continue;
+ const source=await readFile(path.join(root,file),'utf8');
+ for(const match of source.matchAll(/(?:from\s*|import\s*\(\s*|import\s*)['"]([^'"]+)['"]/g)){
+  if(!match[1].startsWith('.'))continue;
+  const dep=path.posix.normalize(path.posix.join(path.posix.dirname(file),match[1]));
+  if(!dep.startsWith('lib/')&&!dep.startsWith('assets/'))throw Error('Unexpected client dependency '+dep);
+  if(!copied.has(dep)){copied.add(dep);publicFiles.push(dep);}
+ }
+}
+for(const file of publicFiles){
+ const dest=path.join(root,'public',file);
+ await mkdir(path.dirname(dest),{recursive:true});
+ await copyFile(path.join(root,file),dest);
+}
+console.log('Prepared '+publicFiles.length+' static client assets for CDN delivery.');
