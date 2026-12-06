@@ -395,7 +395,7 @@ function renderCourse(c, standalone = false) {
     : profile ? '<span class="status-dot amber"></span>Average not published for this code' : '<span class="status-dot gray"></span>Awaiting data';
   const latest=profile?.coverage?.latestPublished;
   const newerVariants=(profile?.relatedCodes??[]).filter(v=>latest && v.latest>latest);
-  const coverageHint=latest ? `<span class="last-coverage"> · through ${escapeHTML(latest)}${newerVariants.length ? ` · newer ${escapeHTML(newerVariants.map(x=>x.course).join('/'))} codes` : ''}</span>` : '';
+  const coverageHint=latest ? `<span class="last-coverage">Through ${escapeHTML(latest)}${newerVariants.length ? ` · newer ${escapeHTML(newerVariants.map(x=>x.course).join('/'))} codes` : ''}</span>` : '';
   const section=c.sections.length ? ` · Section${c.sections.length>1?'s':''} ${escapeHTML(c.sections.join(', '))}` : '';
   const { latest: last, recorded }=latestTermSummary(profile);
 
@@ -407,9 +407,9 @@ function renderCourse(c, standalone = false) {
   <div class="lineup-heading"><div class="course-title-block"><strong><a href="${escapeHTML(courseUrl(c))}">${escapeHTML(courseLabel(c))}</a></strong><small title="${escapeHTML(profile?.title||'')}">${escapeHTML(profile?.title||'Historical course overview')}${section}</small><small class="lineup-record">${error||pending||profile?.average==null?status:escapeHTML(latest?.yearsession||'—')}</small></div></div>
   <div class="lineup-mean"><span class="row-field-label">Recent mean</span><strong>${pending?'···':fmtPercent(profile?.average5)}</strong>${pending?'':gpaNote(profile?.average5,true)}</div>
   <label class="lineup-cell"><span class="row-field-label">Credits</span><input data-inline-credits="${escapeHTML(key)}" aria-label="Credits for ${escapeHTML(courseLabel(c))}" type="number" min="0.5" max="18" step="0.5" value="${options.credits}"/></label>
-  <label class="lineup-cell"><span class="row-field-label">Grade %</span><input data-inline-grade="${escapeHTML(key)}" aria-label="Grade percentage for ${escapeHTML(courseLabel(c))}" type="number" min="0" max="100" step="0.1" placeholder="Auto" value="${grade}"/>${options.fixedGrade!=null?`<button type="button" class="lineup-reset" data-inline-reset="${escapeHTML(key)}">Reset</button>`:''}</label>
+  <label class="lineup-cell"><span class="row-field-label">Grade %</span><input data-inline-grade="${escapeHTML(key)}" aria-label="Grade percentage for ${escapeHTML(courseLabel(c))}" type="number" min="0" max="100" step="0.1" placeholder="Auto" value="${grade}"/></label>
   <label class="lineup-done"><span class="row-field-label">Done</span><input aria-label="Completed ${escapeHTML(courseLabel(c))}" data-inline-complete="${escapeHTML(key)}" type="checkbox" ${options.completed?'checked':''}/></label>
-  <div class="lineup-actions"><label class="compare-label"><input type="checkbox" data-select="${escapeHTML(key)}" ${selected.has(key)?'checked':''}/> Compare</label><button class="lineup-swap-button" data-swap-start="${escapeHTML(key)}" type="button">Swap</button><button class="remove-course" data-remove="${escapeHTML(key)}" type="button" aria-label="Remove ${escapeHTML(courseLabel(c))}">✕</button></div>
+  <div class="lineup-actions">${options.fixedGrade!=null?`<button type="button" class="lineup-reset" data-inline-reset="${escapeHTML(key)}" aria-label="Reset grade for ${escapeHTML(courseLabel(c))}">Reset</button>`:""}<label class="compare-label"><input type="checkbox" data-select="${escapeHTML(key)}" ${selected.has(key)?'checked':''}/> Compare</label><button class="lineup-swap-button" data-swap-start="${escapeHTML(key)}" type="button">Swap</button><button class="remove-course" data-remove="${escapeHTML(key)}" type="button" aria-label="Remove ${escapeHTML(courseLabel(c))}">✕</button></div>
   
 </article>`;
   }
