@@ -276,7 +276,7 @@ function passportCoverageText(p) {
   const dated=p.fallbackOlder ? ` · Newer ${escapeHTML(p.latestTerm)} records exist; this selection uses ${escapeHTML(p.term)}` : '';
   if (p.partialTerm) return `Incomplete retained section list for ${escapeHTML(p.term)}. Full-term attainment is unavailable.`;
   if (!p.complete) return `Grade-band counts are incomplete or withheld for ${escapeHTML(p.term||'this selection')}; no percentile is inferred.`;
-  return `Complete ${escapeHTML(p.term)} grade bands · ${fmtCount(p.sampleSize)} recorded grade outcomes · ${p.distribution.sections} section${p.distribution.sections===1?'':'s'}${dated}${p.target?.ignoredExtrema?' · inconsistent reported grade limits ignored':''}`;
+  return `Complete ${escapeHTML(p.term)} grade bands · ${fmtCount(p.sampleSize)} recorded grade outcomes · ${p.distribution.sections} section${p.distribution.sections===1?'':'s'}${dated}${p.sampleSize<10?' · small sample':''}${p.target?.ignoredExtrema?' · inconsistent reported grade limits ignored':''}`;
 }
 function renderPassport(profile,key,session,section) {
   const p=coursePassport(profile,{term:session,section,target:passportTarget});
@@ -1210,7 +1210,7 @@ function renderPlanner() {
     const displayGrade = row.grade;
     const sliderValue = displayGrade ?? model.average ?? 75;
     const status = model.distribution
-      ? `${escapeHTML(model.distribution.session)} · ${model.distribution.n.toLocaleString()} published grades`
+      ? `${escapeHTML(model.distribution.session)} · ${model.distribution.n.toLocaleString()} published grades${model.distribution.n<10?' · small sample':''}`
       : model.dataPending ? 'Historical data loading…' : model.dataError ? 'Grade data unavailable' : 'No complete published grade bands';
     const standing = row.percentile == null ? 'Standing unavailable' : `${row.percentileEvidence?.exact?'':'≈'}${rankText(row.percentile)}% scored lower`;
     return `<div class="planner-course-row" data-planner-row="${escapeHTML(model.id)}">

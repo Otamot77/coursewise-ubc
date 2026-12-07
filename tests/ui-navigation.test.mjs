@@ -106,7 +106,7 @@ test('instructor section averages and featured grade distribution lead the cours
   assert.doesNotMatch(html,/id="course-distribution"/);
   assert.match(html,/data-course-view="instructors" aria-current="page"/);
   assert.match(html,/vs\. course/);
-  assert.match(html,/Same-term reference: 80\.3%/);
+  assert.match(html,/Term-matched reference: 80\.3%/);
   assert.match(html,/Graded \/ attributed sections/);
   assert.equal((html.match(/<table class="instructor-table instructor-roster-table">[\s\S]*?<\/thead>/)?.[0].match(/<th(?:\s|>)/g)||[]).length,5);
   assert.match(html,/0\.0%/);
