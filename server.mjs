@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { validApiPath } from './lib/grades.mjs';
-import { makeCatalog, shardFor, SHARDS } from './data-index.mjs';
+import { makeCatalog, shardFor, SHARDS, CATALOG_VERSION } from './data-index.mjs';
 import { renderInitialPage } from './page-shell.mjs';
 import { findCourseMatches, autocompleteCourses } from './lib/course-search.mjs';
 
@@ -39,7 +39,7 @@ function ensureData(res) {
   if(existsSync(path.join(dataRoot,'coverage.json')))localCoverage=JSON.parse(readFileSync(path.join(dataRoot,'coverage.json'),'utf8'));
   if(existsSync(manifestFile)&&existsSync(path.join(dataRoot,'catalog.json.gz'))){
    const manifest=JSON.parse(readFileSync(manifestFile,'utf8'));
-   if(manifest.version===1&&manifest.shards===SHARDS&&manifest.count===localMetadata?.indexedCourses&&Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dataRoot,'shards',i+'.json.gz'))).every(Boolean)){
+   if(manifest.version===1&&manifest.catalogVersion===CATALOG_VERSION&&manifest.shards===SHARDS&&manifest.count===localMetadata?.indexedCourses&&Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dataRoot,'shards',i+'.json.gz'))).every(Boolean)){
     sharded=true;localCount=manifest.count;
     console.log('Ready '+localCount+' local PAIR profiles (lazy shards).');
    }

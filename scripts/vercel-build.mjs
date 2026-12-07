@@ -4,7 +4,7 @@ import { mkdtemp, rm, mkdir, copyFile, readFile, writeFile } from 'node:fs/promi
 import { createWriteStream } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { SHARDS, shardFor, makeCatalog } from '../data-index.mjs';
+import { SHARDS, shardFor, makeCatalog, CATALOG_VERSION } from '../data-index.mjs';
 import { INITIAL_ROUTES, renderInitialPage } from '../page-shell.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -83,7 +83,7 @@ if(dataReady()){
  const dir=path.join(root,'data'),archive=await readFile(path.join(dir,'course-index.json.gz'));
  const digest=createHash('sha256').update(archive).digest('hex'),manifestFile=path.join(dir,'shard-manifest.json');
  let current;try{current=JSON.parse(await readFile(manifestFile,'utf8'))}catch{}
- if(current?.digest!==digest||current?.version!==1||current?.shards!==SHARDS||!existsSync(path.join(dir,'catalog.json.gz'))||!Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dir,'shards',i+'.json.gz'))).every(Boolean)){
+ if(current?.digest!==digest||current?.version!==1||current?.catalogVersion!==CATALOG_VERSION||current?.shards!==SHARDS||!existsSync(path.join(dir,'catalog.json.gz'))||!Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dir,'shards',i+'.json.gz'))).every(Boolean)){
   const data=JSON.parse(gunzipSync(archive)),groups=Array.from({length:SHARDS},()=>Object.create(null));
   const keys=Object.keys(data);
   for(const key of keys)groups[shardFor(key)][key]=data[key];
@@ -91,7 +91,7 @@ if(dataReady()){
   const packed=value=>gzipSync(JSON.stringify(value),{level:6});
   await writeFile(path.join(dir,'catalog.json.gz'),packed(makeCatalog(data)));
   for(let i=0;i<SHARDS;i++)await writeFile(path.join(dir,'shards',i+'.json.gz'),packed(groups[i]));
-  await writeFile(manifestFile,JSON.stringify({version:1,shards:SHARDS,count:keys.length,digest}));
+  await writeFile(manifestFile,JSON.stringify({version:1,catalogVersion:CATALOG_VERSION,shards:SHARDS,count:keys.length,digest}));
   console.log('Generated '+SHARDS+' private course shards and precomputed catalog for '+keys.length+' profiles.');
  }else console.log('Reusing verified course shard build.');
 }

@@ -81,3 +81,29 @@ test('truncated single retained section cannot masquerade as entire term quartil
  assert.equal(coursePassport(p,{term:'2025W'}).median,null);
  assert.equal(coursePassport(p,{term:'2025W',section:'101'}).median,96);
 });
+
+test('single known outcome exhausts its bin even when one extremum is missing',()=>{
+ const d=distributionFromRows([row(last(1),95,null)],'2025W');
+ assert.deepEqual(distributionSupport(d),{min:95,max:95,usedExtrema:1,ignoredExtrema:0});
+ assert.equal(gradeAtPercentile(d,0),95);assert.equal(gradeAtPercentile(d,1),95);
+ assert.equal(standingAtGrade(d,96).percentBelow,100);
+});
+test('deterministic generated student records always fall inside mathematical rank bounds',()=>{
+ let seed=123456789;const next=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/2**32;
+ const edges=[0,50,55,60,64,68,72,76,80,85,90];
+ for(let t=0;t<200;t++){
+  const all=[],sections=[];
+  for(let j=0;j<1+Math.floor(next()*4);j++){
+   const marks=Array.from({length:1+Math.floor(next()*70)},()=>Math.floor(next()*101));
+   const counts=Array(11).fill(0);for(const g of marks)counts[edges.findLastIndex(e=>e<=g)]++;
+   sections.push(row(counts,next()<.8?Math.min(...marks):null,next()<.8?Math.max(...marks):null,String(101+j)));
+   all.push(...marks);
+  }
+  const d=distributionFromRows(sections,'2025W');
+  for(let g=0;g<=100;g++){
+   const truth=100*all.filter(x=>x<g).length/all.length,r=standingAtGrade(d,g);
+   assert.ok(r.lowerBound<=truth+1e-9&&truth<=r.upperBound+1e-9,'truth outside rank bounds');
+   if(r.exact)assert.ok(Math.abs(r.percentBelow-truth)<1e-9);
+  }
+ }
+});

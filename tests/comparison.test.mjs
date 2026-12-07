@@ -64,3 +64,11 @@ test('truncated newest term is not used for percentile calculation',()=>{
  assert.equal(s.latestStudentsPartial,true);
  assert.equal(s.standing,null);
 });
+
+test('missing published quartiles may be estimated only from the same complete session',()=>{
+ const p={recentSections:[one('2025W',dist.bins,{median:81})]};
+ const q=courseComparison(p).quartiles;
+ assert.equal(q.median,81);assert.equal(q.methods.median,'published section');
+ assert.equal(q.methods.p25,'estimated from complete grade bands');assert.notEqual(q.p25,null);
+ assert.equal(q.methods.p75,'estimated from complete grade bands');
+});

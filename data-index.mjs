@@ -1,5 +1,6 @@
 import { chooseDistribution } from './lib/planner.mjs';
 export const SHARDS=128;
+export const CATALOG_VERSION=2;
 export function shardFor(key){
  let hash=2166136261;
  for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619);
