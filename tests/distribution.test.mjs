@@ -67,10 +67,13 @@ test('common-quantile solver never claims target achieved across a grade gap',()
  const high=calculateGradePlan([{id:'cpen',credits:4,average:72,distribution:chooseDistribution(profile)}],100);
  assert.equal(high.status,'outside-common');assert.equal(high.range.max,99);
 });
-test('complete small sample uses same session across all features; missing counts remain unavailable',()=>{
+test('prefer a complete larger cohort, retain explicit small samples and fallback when necessary',()=>{
  const p={recentSections:[row(last(4),96,99),row(last(10),91,100,'101','2024W')]};
- assert.equal(chooseDistribution(p).session,'2025W');
- assert.equal(coursePassport(p).term,'2025W');
+ assert.equal(chooseDistribution(p).session,'2024W');
+ assert.equal(coursePassport(p).term,'2024W');
+ assert.equal(coursePassport(p,{term:'2025W'}).sampleSize,4);
+ const tiny={recentSections:[row(last(4),96,99)]};
+ assert.equal(chooseDistribution(tiny).session,'2025W');assert.equal(coursePassport(tiny).sampleSize,4);
  const bad=row(last(4),96,99);bad.distribution['<50']=null;
  assert.equal(chooseDistribution({recentSections:[bad]}),null);
 });
