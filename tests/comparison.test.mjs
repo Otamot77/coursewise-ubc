@@ -15,6 +15,7 @@ test('percentile at band lower boundaries is exact; interior is an explicit inte
   assert.equal(at82.upperBound,75);
   assert.equal(at82.percentBelow,45);
   assert.equal(standingAtGrade(dist,90).percentBelow,100);
+  assert.equal(standingAtGrade(dist,95).exact,true);
   const top = standingAtGrade({session:'2025W',bins:[0,0,0,0,0,0,0,0,0,0,10],n:10},100);
   assert.equal(top.exact,false);
   assert.ok(top.percentBelow<100);

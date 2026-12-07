@@ -140,3 +140,9 @@ test('a missing published instructor mean does not invent a same-term difference
   assert.equal(full.difference,null);
   assert.equal(full.referenceAverage,null);
 });
+
+test('matched-term reference uses the instructor term mix (avoids Simpson paradox)',()=>{
+ const p={recentSections:[section('2025W','101',90,10,['Ada']),section('2025W','102',90,990,['Bert']),section('2024W','101',60,990,['Ada']),section('2024W','102',60,10,['Bert'])]};
+ const ada=compareInstructors(p,'all').instructors.find(x=>x.name==='Ada');
+ assert.equal(ada.average,60.3);assert.equal(ada.referenceAverage,60.3);assert.equal(ada.difference,0);
+});

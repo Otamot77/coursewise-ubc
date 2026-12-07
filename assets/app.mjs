@@ -258,7 +258,7 @@ function renderCourseTrend(profile){
 function passportStandingMarkup(p) {
   if (!p?.target) return '<strong>—</strong><span>No complete published distribution for this selection</span>';
   const t=p.target;
-  const range=t.exact ? 'Exact at this grade-band boundary' : `Estimated within a grade band · possible below-target range ${(100-t.atLeastUpper).toFixed(1)}–${(100-t.atLeastLower).toFixed(1)}%`;
+  const range=t.exact ? (t.reason==='above historical support'?'Above every recorded grade':t.reason==='at or below historical support'?'At or below the historical minimum possible grade':'Exact from published counts and grade limits') : `Possible below-target range ${(100-t.atLeastUpper).toFixed(1)}–${(100-t.atLeastLower).toFixed(1)}%${t.usedExtrema?' · uses reported grade limits':''}`;
   return `<strong>${t.exact?'':'≈'}${t.atOrAbove.toFixed(1)}%</strong><span>Historically earned ${passportTarget}% or higher</span><small>${t.exact?'':'≈'}${t.below.toFixed(1)} percentile · ${escapeHTML(range)}</small>`;
 }
 function passportCoverageText(p) {
@@ -353,8 +353,8 @@ function renderDistribution(profile, key) {
     <section class="section-stats-visible" aria-label="Section statistics">
       <div class="section-stats-title"><h5>More section statistics</h5><span>${single ? `Section ${escapeHTML(single.section)}` : 'All available sections'}</span></div>
       <div class="secondary-stat-grid">
-        <div><span>Highest individual mark</span><strong>${fmtPercent(aggregate.high)}</strong></div>
-        <div><span>Lowest individual mark</span><strong>${fmtPercent(aggregate.low)}</strong></div>
+        <div><span>Highest reported mark</span><strong>${fmtPercent(aggregate.high)}</strong></div>
+        <div><span>Lowest reported mark</span><strong>${fmtPercent(aggregate.low)}</strong></div>
         <div><span>25th percentile</span><strong>${fmtPercent(single?.p25)}</strong></div>
         <div><span>75th percentile</span><strong>${fmtPercent(single?.p75)}</strong></div>
         <div><span>${aggregate.passRateSource === 'grade-bands' ? 'Grades ≥ 50%' : 'Pass rate (graded)'}</span><strong>${rate}</strong><small>${aggregate.passRateSource === 'grade-bands' ? 'From all 11 published grade bands' : aggregate.passRateSource === 'status' ? 'Explicit legacy pass/fail counts' : 'Not available for incomplete bins'}</small></div>
@@ -381,7 +381,7 @@ function renderInstructorSectionReport(profile, key, state) {
   return `<section class="instructor-full-report" id="instructor-report" aria-labelledby="instructor-report-heading">
     <div class="instructor-report-header"><div><span class="section-index">INSTRUCTOR SECTION REPORT</span><h4 id="instructor-report-heading">${escapeHTML(report.name)}</h4><a class="instructor-rmp-link" href="https://www.ratemyprofessors.com/search/professors/${key.startsWith('UBCO:')?'5436':'1413'}?q=${encodeURIComponent(report.name)}" target="_blank" rel="noopener noreferrer">Find on Rate My Professors ↗</a><p>Published sections attributed to this educator. Sections shared with other named educators may appear in more than one person's report.</p></div><button class="outline-btn" type="button" data-instructor-close="${escapeHTML(key)}">Close report</button></div>
     <div class="instructor-report-toolbar"><label>Academic session <select data-instructor-report-term="${escapeHTML(key)}"><option value="all" ${state.reportTerm==='all'?'selected':''}>All retained sessions</option>${termOptions}</select></label><span>${report.sections} attributed section${report.sections===1?'':'s'}${report.shared?` · ${report.shared} shared`:''}</span></div>
-    <div class="instructor-report-metrics"><div><span>Instructor section mean</span><strong>${fmtPercent(report.mean)}</strong>${gpaNote(report.mean)}<small>${escapeHTML(report.method)}</small></div><div><span>± vs same-term sections</span><strong>${fmtDelta(report.difference)}</strong><small>Course mean ${fmtPercent(report.referenceAverage)} · ${report.referenceSections} sections</small></div><div><span>Graded sections</span><strong>${report.graded} / ${report.sections}</strong></div><div><span>${report.partialSizes?'Known student count ≥':'Reported / enrolled total'}</span><strong>${fmtCount(report.sizeTotal)}</strong></div><div><span>Section mean range</span><strong>${fmtPercent(report.low)}–${fmtPercent(report.high)}</strong></div></div>
+    <div class="instructor-report-metrics"><div><span>Instructor section mean</span><strong>${fmtPercent(report.mean)}</strong>${gpaNote(report.mean)}<small>${escapeHTML(report.method)}</small></div><div><span>± vs same-term sections</span><strong>${fmtDelta(report.difference)}</strong><small>Matched baseline ${fmtPercent(report.referenceAverage)} · ${report.referenceSections} sections</small></div><div><span>Graded sections</span><strong>${report.graded} / ${report.sections}</strong></div><div><span>${report.partialSizes?'Known student count ≥':'Reported / enrolled total'}</span><strong>${fmtCount(report.sizeTotal)}</strong></div><div><span>Section mean range</span><strong>${fmtPercent(report.low)}–${fmtPercent(report.high)}</strong></div></div>
     <div class="instructor-report-timeline"><h5>Recorded section averages over time</h5><p>Instructor-attributed sections (green) versus the published whole-course mean in matching terms (purple). Co-taught sections may be shared; this is not an instructor-effect estimate.</p>${instructorTimelineSvg(report.history,profile.history)}</div>
     <div class="instructor-report-distribution"><h5>Grade distribution across these sections</h5>${dist}<p class="detail-copy">${partial?'Some bins are withheld or unavailable: displayed counts may be lower bounds.':'All published grade-range bins are available for these sections.'} This combines recorded grade counts only, not individual student records. ${report.totalFromArchive > report.sections ? 'Filter excludes some of this educator’s retained sections. ' : ''}</p></div>
     <div class="instructor-report-table-heading"><h5>Section-by-section results</h5><span>Median and quartiles belong to individual sections only</span></div>
@@ -431,7 +431,7 @@ function renderInstructorComparison(profile, key) {
   return `<section class="instructor-panel" id="instructor-comparison" aria-labelledby="instructor-title"><div class="instructor-head"><h3 id="instructor-title">Instructors</h3><div class="instructor-controls"><select aria-label="Period" data-instructor-period="${escapeHTML(key)}"><option value="recent" ${state.period==='recent'?'selected':''}>Last 5 years</option><option value="all" ${state.period==='all'?'selected':''}>All years</option>${termOpts}</select><select aria-label="Sort instructors" data-instructor-sort="${escapeHTML(key)}"><option value="sections" ${state.sort==='sections'?'selected':''}>Most sections</option><option value="mean" ${state.sort==='mean'?'selected':''}>Highest mean</option><option value="latest" ${state.sort==='latest'?'selected':''}>Latest</option><option value="name" ${state.sort==='name'?'selected':''}>Name A–Z</option></select></div></div>
     <div class="instructor-workbench"><div class="instructor-roster"><div class="roster-search"><input type="search" aria-label="Find instructor" data-instructor-query="${escapeHTML(key)}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/><span>${filtered.length} instructors</span></div>${table}${filtered.length>4&&!state.query?`<button type="button" class="roster-more text-button" data-instructor-more="${escapeHTML(key)}">${state.showAll?'Show fewer instructors':`All ${filtered.length} instructors ↓`}</button>`:""}<p class="roster-help">Select a name or check two to compare.</p></div><div class="instructor-inspector" id="selected-instructor-comparison">${state.showCompare&&active.length===2?`<div class="inspector-title"><h4>Comparison</h4><button type="button" class="text-button" data-instructor-toggle-compare="${escapeHTML(key)}">Clear</button></div>${comparisons}`:featureMarkup}</div></div>
     ${report}
-    <details class="instructor-method"><summary>About these grades</summary><p>Same-term mean differences are arithmetic percentage-grade gaps, not relative changes. Includes the instructor’s own sections; only complete published bins are used for distributions. Shared attribution and incomplete records limit interpretation. <a href="/data">Methodology</a></p></details>
+    <details class="instructor-method"><summary>About these grades</summary><p>Same-term mean differences are arithmetic grade gaps, with the course baseline weighted to the instructor’s term mix. Includes the instructor’s own sections; only complete published bins are used for distributions. Shared attribution and incomplete records limit interpretation. <a href="/data">Methodology</a></p></details>
   </section>`;
 
 }
@@ -506,7 +506,7 @@ function renderComparison() {
     if (!p) return `<span class="compare-unavailable">—</span><small>No complete published grade distribution</small>`;
     const isApprox = !p.exact;
     const value = `${isApprox ? '≈' : ''}${p.percentBelow.toFixed(1)}%`;
-    const range = isApprox ? `Possible range: ${p.lowerBound.toFixed(1)}–${p.upperBound.toFixed(1)}%` : 'Exact at a grade-band boundary';
+    const range = isApprox ? `Possible range: ${p.lowerBound.toFixed(1)}–${p.upperBound.toFixed(1)}%` : 'Exact from published counts and grade limits';
     return `<strong class="compare-percentile">${value}</strong><small>of published grades below ${targetGrade}%</small><small>${escapeHTML(p.session)} · n=${p.sampleSize.toLocaleString()} · ${range}</small>`;
   };
   const html = `<table class="comparison-table comparison-table-rich"><thead><tr><th scope="col">Metric</th>${subset.map(c => `<th scope="col">${escapeHTML(courseLabel(c))}</th>`).join('')}</tr></thead><tbody>
@@ -1150,7 +1150,7 @@ function planModels() {
   });
 }
 const fmtPlanner = value => Number.isFinite(value) ? `${value.toFixed(1)}%` : '—';
-const fmtStanding = value => Number.isFinite(value) ? `~${Math.round(value)}th` : '—';
+const fmtStanding = value => Number.isFinite(value) ? `≈${value.toFixed(1)}` : '—';
 function renderPlanner() {
   if (page !== 'classes') return;
   const panel = $('gradePlanner');
@@ -1177,9 +1177,9 @@ function renderPlanner() {
   if (models.some(x => x.dataPending)) messages.push('Loading historical records…');
   if (plan.status === 'missing') messages.push(`No defensible common-percentile estimate: ${plan.missing.length} unplanned course(s) lack a complete published grade distribution. Set an assumed grade for those courses to see a partial historical benchmark for the rest.`);
   if (plan.status === 'impossible') messages.push('With your fixed grades, the target is mathematically impossible: unlocked courses would need a weighted average outside 0–100%.');
-  if (plan.status === 'outside-common') messages.push('A common percentile across every unlocked course cannot reach this target from the published bins. You can still explore different grades by fixing individual courses.');
+  if (plan.status === 'outside-common') messages.push('A common estimated quantile cannot reach this target within the historical grade ranges. You can still explore different grades by fixing individual courses.');
   if (plan.status === 'all-fixed') messages.push('All grades are fixed. A common-percentile estimate is not needed.');
-  if (plan.feasibleCommon) messages.push(`Estimated standing in each unlocked course, not a semester ranking or probability.`);
+  if (plan.feasibleCommon) messages.push(`Common estimated grade quantile in each unlocked course; ties may produce different strict-below ranks. Not a semester ranking or probability.`);
   if (models.some(x => x.distribution?.yearLag >= 5)) messages.push('Some available grade distributions are five or more academic years old.');
   if (!plan.baselineComplete) messages.push('Historical baseline unavailable for at least one course.');
   $('plannerAlert').textContent = messages.join(' ');
@@ -1202,7 +1202,7 @@ function renderPlanner() {
     const status = model.distribution
       ? `${escapeHTML(model.distribution.session)} · ${model.distribution.n.toLocaleString()} published grades`
       : model.dataPending ? 'Historical data loading…' : model.dataError ? 'Grade data unavailable' : 'No complete published grade bands';
-    const standing = row.percentile == null ? 'Standing unavailable' : `~${Math.round(row.percentile)}th percentile`;
+    const standing = row.percentile == null ? 'Standing unavailable' : `${row.percentileEvidence?.exact?'':'≈'}${row.percentile.toFixed(1)}% scored lower`;
     return `<div class="planner-course-row" data-planner-row="${escapeHTML(model.id)}">
     <div class="planner-course-head"><div><a href="${escapeHTML(courseUrl(courses.find(c=>courseKey(c)===model.id)))}" class="planner-course-name">${escapeHTML(model.label)}</a><span class="planner-course-data">${status}</span></div><span class="planner-course-mean">Historical mean: ${fmtPlanner(model.average)}</span></div>
     <div class="planner-course-controls">
@@ -1287,14 +1287,14 @@ function renderCompleted(){
   const report=completedCourseStanding(items);
   counter.textContent=`${report.total} completed`;
   if(!report.total){node.innerHTML='<p class="completed-empty">Enter a final grade and mark a course done.</p>';return;}
-  const result=report.topShare==null?'—':`≈ Top ${report.topShare.toFixed(1)}%`;
+  const result=report.standing==null?'—':`${report.exact?'':'≈'}${report.standing.toFixed(1)}% scored lower`;
   const rows=report.rows.map(r=>{
     const percent=r.evidence?.percentBelow;
     return `<div class="completed-row"><div class="completed-row-name"><strong>${escapeHTML(r.label)}</strong><span>${r.grade.toFixed(1)}% · ${r.credits} credits ${gpaNote(r.grade)}</span></div>
-      ${r.available?`<div class="completed-bar" role="img" aria-label="${percent.toFixed(1)}th historical percentile"><span style="width:${Math.max(0,Math.min(100,percent))}%"></span></div><strong class="completed-row-standing">${r.evidence.exact?'':'≈'}Top ${(100-percent).toFixed(1)}%</strong>`:'<span class="completed-unavailable">Historical bins unavailable</span>'}
-      ${r.available?`<small class="completed-provenance">${escapeHTML(r.evidence.session)} · n=${fmtCount(r.evidence.sampleSize)} · ${r.evidence.exact?'exact band boundary':'within-band estimate'}</small>`:''}</div>`;
+      ${r.available?`<div class="completed-bar" role="img" aria-label="${percent.toFixed(1)}th historical percentile"><span style="width:${Math.max(0,Math.min(100,percent))}%"></span></div><strong class="completed-row-standing">${r.evidence.exact&&percent===100?'Above all recorded grades':`${r.evidence.exact?'':'≈'}Top ${(100-percent).toFixed(1)}%`}</strong>`:'<span class="completed-unavailable">Historical bins unavailable</span>'}
+      ${r.available?`<small class="completed-provenance">${escapeHTML(r.evidence.session)} · n=${fmtCount(r.evidence.sampleSize)} · ${r.evidence.exact?'exact from published data':`possible ${r.evidence.lowerBound.toFixed(1)}–${r.evidence.upperBound.toFixed(1)}% below`}</small>`:''}</div>`;
   }).join('');
-  node.innerHTML=`<div class="completed-total"><span>Average historical course standing</span><strong>${result}</strong><small>${report.covered} of ${report.total} completed courses have complete historical distributions${report.status==='partial'?' · unavailable courses excluded':''}</small></div><div class="completed-list">${rows}</div>`;
+  node.innerHTML=`<div class="completed-total"><span>Average historical course standing</span><strong>${result}</strong><small>${report.covered} of ${report.total} completed courses have complete historical distributions${report.status==='partial'?' · unavailable courses excluded':''}${!report.exact&&report.lowerBound!=null?` · possible average ${report.lowerBound.toFixed(1)}–${report.upperBound.toFixed(1)}% below`:''}</small></div><div class="completed-list">${rows}</div>`;
 }
 
 function updateQuickGpa(){const el=$('quickGpa'),v=el.value.trim()===''?null:Number(el.value);const res=v!==null&&v>=0&&v<=100?gpaEquivalency(v):null;$('quickGpaResult').textContent=res?res.letter+' · '+(res.gpa==null?'GPA not specified':fmtGpa(v)+' / 4.33 GPA'):'Enter a percentage from 0 to 100'}

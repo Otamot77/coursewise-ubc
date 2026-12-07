@@ -33,7 +33,7 @@ test('quantile and reverse percentile interpolate the published grade bands', ()
   assert.equal(gradeAtPercentile(dist,0.5),78);
   assert.equal(percentileForGrade(dist,78),50);
   assert.equal(gradeAtPercentile(dist,0),76);
-  assert.equal(gradeAtPercentile(dist,1),80);
+  assert.equal(gradeAtPercentile(dist,1),79); // never exceed the occupied band
   assert.equal(gradeAtPercentile(null,0.5),null);
   assert.equal(percentileForGrade(dist,105),null);
 });
