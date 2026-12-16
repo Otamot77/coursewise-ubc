@@ -68,6 +68,15 @@ async function mount(path, search='', missing=false) {
   return {nodes, calls, get:(id)=>nodes.get(id)};
 }
 
+test('a bare course link opens Grades and keeps explicit report links available',async()=>{
+  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
+  const html=state.get('courseView').innerHTML;
+  assert.match(html,/data-course-view="grades" aria-current="page"/);
+  assert.match(html,/id="course-distribution"/);
+  assert.match(html,/view=instructors" data-course-view="instructors"/);
+  assert.doesNotMatch(html,/id="instructor-comparison"/);
+});
+
 test('full course report renders all loaded grade bands and section options without JavaScript errors',async()=>{
   const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=grades');
   assert.equal(state.get('courseViewStatus').hidden,true);
@@ -95,7 +104,7 @@ test('My Classes restores saved courses and stats after navigating back from ful
 });
 
 test('linked instructor averages lead the course report and distributions follow the selected tab',async()=>{
-  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
+  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=instructors');
   const html=state.get('courseView').innerHTML;
   assert.match(html,/id="instructor-title">Instructors/);
   assert.match(html,/<a class="roster-link" href="[^"]+instructor=Prof%20Example#instructor-report"/);
@@ -147,7 +156,7 @@ test('deep-linked instructor full report shows section results and distribution'
 
 
 test('clicking a name opens section data and closing restores the roster',async()=>{
-  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
+  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=instructors');
   const onClick=state.get('courseView').listeners.get('click');
   const targetFor=(selector,value)=>({closest:asked=>asked===selector?value:null});
   onClick({target:targetFor('[data-instructor-report]',{dataset:{instructorReport:'UBCV:ACAM:300',instructorName:'Prof Example'}})});
@@ -164,7 +173,7 @@ test('clicking a name opens section data and closing restores the roster',async(
 });
 
 test('roster defers the comparison plot until two instructors are selected',async()=>{
- const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
+ const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=instructors');
  const html=state.get('courseView').innerHTML;
  assert.doesNotMatch(html,/class="instructor-dist-svg"/);
  assert.match(html,/data-instructor-pick/);

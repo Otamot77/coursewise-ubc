@@ -32,7 +32,7 @@ try{
      await tap(filter.locator('summary'));assert.equal(await page.inputValue('#browseMin85'),'20');
      await tap(page.locator('[data-filter-clear]'));assert.ok(await panel.isVisible());assert.equal(await page.locator('#filterCount').textContent(),'');
      await tap(page.locator('[data-filter-done]'));assert.ok(!(await panel.isVisible()));
-     for(const [route,selector,name] of [['/','.home-center','home'],['/course?campus=UBCV&subject=CPSC&course=110','.instructor-panel','instructors'],['/course?campus=UBCV&subject=CPSC&course=110&view=grades','.distribution-panel','grades'],['/course?campus=UBCV&subject=CPSC&course=110&view=history','#historical-trends','history'],['/my-classes','.workspace-primary','classes'],['/gpa','#quickGpaResult','gpa'],['/data','#coverageMetrics strong','data']]){
+     for(const [route,selector,name] of [['/','.home-center','home'],['/course?campus=UBCV&subject=CPSC&course=110&view=instructors','.instructor-panel','instructors'],['/course?campus=UBCV&subject=CPSC&course=110','.distribution-panel','grades'],['/course?campus=UBCV&subject=CPSC&course=110&view=history','#historical-trends','history'],['/my-classes','.workspace-primary','classes'],['/gpa','#quickGpaResult','gpa'],['/data','#coverageMetrics strong','data']]){
       await page.goto(base+route);await page.locator(selector).first().waitFor();await page.evaluate(()=>document.fonts.ready);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),engine+' '+label+' '+name+' overflow');
       await page.screenshot({path:'preview-screenshots/'+engine+'-'+label+'-'+name+'.png'});

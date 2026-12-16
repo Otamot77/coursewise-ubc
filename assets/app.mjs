@@ -22,11 +22,12 @@ for (const nav of document.querySelectorAll('[data-nav]')) {
   nav.classList.toggle('active', active);
   if (active) nav.setAttribute('aria-current', 'page');
 }
-const viewOptions={course:['instructors','grades','history'],classes:['classes','goals','standing']};
+const viewOptions={course:['grades','instructors','history'],classes:['classes','goals','standing']};
 function currentView(kind){
- const v=new URLSearchParams(location.search).get('view');
+ const params=new URLSearchParams(location.search);
+ const v=params.get('view');
  if(viewOptions[kind].includes(v))return v;
- if(kind==='course'&&location.hash==='#course-distribution')return 'grades';
+ if(kind==='course'&&(params.get('instructor')||['#instructor-report','#instructor-comparison'].includes(location.hash)))return 'instructors';
  if(kind==='course'&&['#historical-trends','#more-historical-stats'].includes(location.hash))return 'history';
  return viewOptions[kind][0];
 }
@@ -1123,7 +1124,7 @@ $('courseView').addEventListener('click',e=>{
     const state=instructorSelections.get(courseKey(detailedCourse));
     if(state.reportName){
       state.picks=[state.reportName];state.period=state.reportTerm;state.reportName=null;state.query='';
-      window.history.replaceState(null,'',courseUrl(detailedCourse));
+      window.history.replaceState(null,'',viewHref('course','instructors'));
     }else if(state.picks.length)state.picks=[];
     else{
       const picks=$('courseView').querySelectorAll('[data-instructor-pick]');
@@ -1149,8 +1150,7 @@ $('courseView').addEventListener('click',e=>{
       state.reportName=report.name;state.reportTerm=state.period;state.reportSection='';
       const current=$('courseView').querySelector('#instructor-comparison');
       if (current) current.outerHTML=renderInstructorComparison(profiles.get(key),key);
-      const url=new URLSearchParams({campus:detailedCourse.campus,subject:detailedCourse.subject,course:detailedCourse.course,instructor:report.name});
-      window.history?.pushState?.({reportTerm:state.reportTerm},'',`/course?${url}#instructor-report`);
+      window.history?.pushState?.({reportTerm:state.reportTerm},'',instructorUrl(detailedCourse,report.name));
       $('courseView').querySelector('#instructor-report')?.scrollIntoView?.({behavior:'smooth',block:'start'});
     }
     return;
@@ -1158,7 +1158,7 @@ $('courseView').addEventListener('click',e=>{
   const closeReport = e.target.closest('[data-instructor-close]')?.dataset.instructorClose;
   if (closeReport && detailedCourse && closeReport===courseKey(detailedCourse)) {
     const state=instructorSelections.get(closeReport);
-    if(state){state.reportName=null;state.reportTerm='all';const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(closeReport),closeReport);window.history?.replaceState?.(null,'',courseUrl(detailedCourse));}
+    if(state){state.reportName=null;state.reportTerm='all';const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(closeReport),closeReport);window.history?.replaceState?.(null,'',viewHref('course','instructors'));}
     return;
   }
   const toggleCompare = e.target.closest('[data-instructor-toggle-compare]')?.dataset.instructorToggleCompare;
@@ -1223,7 +1223,7 @@ const storedCampus=readLocal(campusKey,'UBCV');if(['UBCV','UBCO'].includes(store
 $('homeCampus').addEventListener('change',()=>writeLocal(campusKey,$('homeCampus').value));
 const recents=()=>{const v=readLocal(recentKey,[]);return Array.isArray(v)?v.filter(c=>c&&validApiPath(c.campus,c.subject,c.course)).slice(0,4):[]};
 function instructorUrl(c,name) {
- return courseUrl(c)+'&instructor='+encodeURIComponent(name)+'#instructor-report';
+ return courseUrl(c)+'&view=instructors&instructor='+encodeURIComponent(name)+'#instructor-report';
 }
 const bookmarkKey='coursewise:bookmarks';
 function bookmarks(){
@@ -1496,26 +1496,38 @@ $('quickGpa').addEventListener('input',updateQuickGpa);updateQuickGpa();
 render();
 if (page === 'classes') refreshAll();
 
-// Decorative histograms. Use independent sampling so the two silhouettes
-// retain their narrow gaps and irregular groups of highlighted bars on phones.
+// The two decorative silhouettes use the same coordinates as the 887 × 198
+// reference. Resample the contours so the bars stay narrow at every width.
 if(page==='home' && typeof ResizeObserver!=='undefined'){
   const host=$('ridges');
-  const layers=[
-    {peaks:[58,65,74,89,81,100,78,84,75,66,69,60,52,47,41,32,21,26,34,43,49,57,51,66,74,81,73,84,97,85,88,80,73],
-     runs:[[.073,.106],[.21,.25],[.36,.395],[.536,.577],[.686,.715],[.859,.893],[.919,.951]]},
-    {peaks:[36,43,58,54,71,47,79,56,49,56,50,47,39,36,30,34,29,26,22,16,15,18,20,25,30,38,49,40,42,38,46,58,49,44,51,65,70,60,54,44,47],
-     runs:[[.009,.018],[.047,.133],[.148,.169],[.212,.273],[.35,.381],[.421,.432],[.462,.536],[.631,.67],[.71,.76],[.772,.791],[.855,.867],[.924,.983]]}
+  const contours=[
+    [[0,116],[37,137],[67,153],[98,170],[136,155],[181,169],[228,143],[249,134],[269,139],[318,110],[340,98],[358,91],[407,58],[435,45],[458,53],[511,84],[563,112],[590,103],[615,111],[648,139],[676,158],[713,142],[770,188],[834,151],[854,162],[887,146]],
+    [[0,76],[27,89],[39,90],[63,116],[84,112],[101,142],[117,161],[140,198],[149,173],[161,129],[183,110],[208,117],[243,101],[262,84],[274,81],[306,61],[328,70],[366,49],[384,52],[414,42],[439,39],[470,45],[513,65],[565,99],[592,80],[614,89],[640,80],[693,117],[729,93],[762,112],[776,130],[801,144],[837,122],[867,104],[887,89]]
   ];
-  new ResizeObserver(([entry])=>{
-    const w=entry.contentRect.width;
-    if(!w)return;
-    host.innerHTML=layers.map(({peaks,runs},k)=>{
-      const n=Math.round(w/(w<600?4+k:7+k));
-      return `<svg width="100%" height="100%" viewBox="0 0 ${w} 100" preserveAspectRatio="none">`+Array.from({length:n},(_,i)=>{
-        const x=(i+.5)/n,t=x*(peaks.length-1),lo=Math.floor(t);
-        const height=peaks[lo]+(peaks[lo+1]-peaks[lo])*(t-lo)+Math.sin(i*3.75+k)*1.4;
-        return `<rect x="${(w*i/n+.65).toFixed(2)}" width="${(w/n-1.3).toFixed(2)}" y="${(100-height).toFixed(2)}" rx="3" ry="1.5" class="${runs.some(([a,b])=>x>=a&&x<b)?'lit':''}" height="105"/>`;
-      }).join('')+'</svg>';
+  function ridge(points,layer,width){
+    const count=Math.round(width/(width<600?4.4:6.6));
+    const pitch=887/count, bar=pitch*.72;
+    const id=layer?'foreground':'background';
+    let segment=1;
+    const bars=Array.from({length:count},(_,i)=>{
+      const x=(i+.5)*pitch;
+      while(points[segment][0]<x)segment++;
+      const [x1,h1]=points[segment-1], [x2,h2]=points[segment];
+      const h=h1+(x-x1)*(h2-h1)/(x2-x1);
+      return `<rect x="${(x-bar/2).toFixed(2)}" width="${bar.toFixed(2)}" y="${(198-h).toFixed(2)}" height="${(h+2).toFixed(2)}" rx="${bar/2}" ry="2.5"/>`;
     }).join('');
+    return `<svg viewBox="0 0 887 198" preserveAspectRatio="none" class="ridge-${id}">
+      <defs><linearGradient id="ridge-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="var(--crest)"/>
+        <stop offset=".54" stop-color="var(--slope)"/>
+        <stop offset="1" stop-color="var(--base)"/>
+      </linearGradient></defs><g fill="url(#ridge-${id})">${bars}</g></svg>`;
+  }
+  let lastWidth=0;
+  new ResizeObserver(([entry])=>{
+    const width=Math.round(entry.contentRect.width);
+    if(!width||width===lastWidth)return;
+    lastWidth=width;
+    host.innerHTML=contours.map((points,i)=>ridge(points,i,width)).join('');
   }).observe(host);
 }
