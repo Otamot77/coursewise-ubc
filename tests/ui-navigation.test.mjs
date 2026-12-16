@@ -77,7 +77,7 @@ test('full course report renders all loaded grade bands and section options with
   assert.match(html,/distribution-svg-bar/);
   assert.match(html,/Section 101/);
   assert.match(html,/80\.3%/);
-  assert.match(html,/aria-label="Grade Difficulty Passport"/);
+  assert.match(html,/data-rank-mode="Percentile"/);
   assert.match(html,/Target grade/);
   assert.match(html,/80%\+/);
 });
@@ -94,21 +94,21 @@ test('My Classes restores saved courses and stats after navigating back from ful
   assert.equal(state.get('courseCount').textContent,1);
 });
 
-test('instructor section averages and featured grade distribution lead the course report',async()=>{
+test('linked instructor averages lead the course report and distributions follow the selected tab',async()=>{
   const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
   const html=state.get('courseView').innerHTML;
   assert.match(html,/id="instructor-title">Instructors/);
-  assert.match(html,/Section history →/);
+  assert.match(html,/<a class="roster-link" href="[^"]+instructor=Prof%20Example#instructor-report"/);
   assert.match(html,/data-instructor-name="Prof Example"/);
   assert.match(html,/data-instructor-pick/);
-  assert.match(html,/id="instructor-featured"/);
-  assert.match(html,/instructor-dist-svg/); // The selected educator's actual grade chart is visible by default.
+  assert.doesNotMatch(html,/id="instructor-featured"/);
+  assert.match(html,/class="change-neutral"/);
   assert.doesNotMatch(html,/id="course-distribution"/);
   assert.match(html,/data-course-view="instructors" aria-current="page"/);
   assert.match(html,/vs\. course/);
   assert.match(html,/Term-matched reference: 80\.3%/);
   assert.match(html,/Graded \/ attributed sections/);
-  assert.equal((html.match(/<table class="instructor-table instructor-roster-table">[\s\S]*?<\/thead>/)?.[0].match(/<th(?:\s|>)/g)||[]).length,5);
+  assert.equal((html.match(/<table class="roster-table">[\s\S]*?<\/thead>/)?.[0].match(/<th(?:\s|>)/g)||[]).length,6);
   assert.match(html,/0\.0%/);
   const gradeState=await mount('/course','?campus=UBCV&subject=ACAM&course=300&view=grades');
   const gradeHtml=gradeState.get('courseView').innerHTML;
@@ -134,7 +134,7 @@ test('deep-linked instructor full report shows section results and distribution'
   const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300&instructor=Prof%20Example');
   const html=state.get('courseView').innerHTML;
   assert.match(html,/id="instructor-report"/);
-  assert.match(html,/INSTRUCTOR SECTION REPORT/);
+  assert.match(html,/data-compare-with/);
   assert.match(html,/Prof Example/);
   assert.match(html,/Section-by-section results/);
   assert.match(html,/data-instructor-report-term/);
@@ -146,14 +146,15 @@ test('deep-linked instructor full report shows section results and distribution'
 });
 
 
-test('clicking View full report opens educator section data; closing restores instructor roster',async()=>{
+test('clicking a name opens section data and closing restores the roster',async()=>{
   const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
   const onClick=state.get('courseView').listeners.get('click');
   const targetFor=(selector,value)=>({closest:asked=>asked===selector?value:null});
   onClick({target:targetFor('[data-instructor-report]',{dataset:{instructorReport:'UBCV:ACAM:300',instructorName:'Prof Example'}})});
   const report=state.get('courseView').innerHTML;
   assert.match(report,/id="instructor-report"/);
-  assert.match(report,/Grade distribution across these sections/);
+  assert.match(report,/data-individual/);
+  assert.match(report,/grade-distribution-svg/);
   assert.match(report,/80\.3%/);
   assert.match(report,/Section-by-section results/);
   onClick({target:targetFor('[data-instructor-close]',{dataset:{instructorClose:'UBCV:ACAM:300'}})});
@@ -162,16 +163,16 @@ test('clicking View full report opens educator section data; closing restores in
   assert.doesNotMatch(restored,/id="instructor-report"/);
 });
 
-test('instructor chart is visible by default; roster offers direct comparison selection and two maximum',async()=>{
+test('roster defers the comparison plot until two instructors are selected',async()=>{
  const state=await mount('/course','?campus=UBCV&subject=ACAM&course=300');
  const html=state.get('courseView').innerHTML;
- assert.match(html,/class="instructor-dist-svg"/);
+ assert.doesNotMatch(html,/class="instructor-dist-svg"/);
  assert.match(html,/data-instructor-pick/);
  assert.doesNotMatch(html,/class="grouped-instructor-svg"/);
- assert.match(html,/id="selected-instructor-comparison"/);
+ assert.doesNotMatch(html,/id="selected-instructor-comparison"/);
  const src=(await import('node:fs')).readFileSync(new URL('../assets/app.mjs',import.meta.url),'utf8');
  assert.match(src,/state\.picks\.length < 2/);
- assert.match(src,/Maximum two instructors/);
+ assert.match(src,/state\.showCompare=state\.picks\.length===2/);
  assert.match(src,/state\.showCompare=state\.picks\.length===2/);
 });
 test('redesign navigation, density stylesheet and completed-course panel are present',async()=>{
@@ -246,6 +247,6 @@ test('invalid direct course URLs display a not-found state, not a fabricated cou
   const html=state.get('courseView').innerHTML;
   assert.match(html,/Course not found/);
   assert.match(html,/Search another course/);
-  assert.doesNotMatch(html,/aria-label="Grade Difficulty Passport"/);
+  assert.doesNotMatch(html,/data-rank-mode="Percentile"/);
   assert.doesNotMatch(html,/grade-distribution-svg/);
 });

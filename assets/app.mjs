@@ -3,9 +3,10 @@ import { normalizeProfile, fmtPercent, historyRange, recentChange, GRADE_BANDS, 
 import { calculateGradePlan, chooseDistribution, DEFAULT_CREDITS, validCredits, validGrade } from '../lib/planner.mjs';
 import { compareInstructors, availableInstructorTerms, instructorReport } from '../lib/instructors.mjs';
 import { courseComparison } from '../lib/comparison.mjs';
-import { coursePassport, selectTermSections, historicalConsistency } from '../lib/passport.mjs';
+import { distributionFromRows, gradeAtPercentile } from '../lib/distribution.mjs';
+import { attainmentAtGrade, coursePassport, selectTermSections, historicalConsistency } from '../lib/passport.mjs';
 import { readLineups, makeLineup, swapCourse, historicSemesterBaseline, MAX_LINEUPS } from '../lib/lineups.mjs';
-import { gradeDistributionSvg, historyTrendSvg, compactTrendSvg, instructorDistributionSvg, instructorTimelineSvg, groupedInstructorDistributionSvg } from '../lib/charts.mjs';
+import { gradeDistributionSvg, historyTrendSvg, compactTrendSvg, instructorTimelineSvg, groupedInstructorDistributionSvg } from '../lib/charts.mjs';
 import { initAnalytics, recordUsage } from './analytics.mjs';
 import { completedCourseStanding } from '../lib/completed.mjs';
 
@@ -59,7 +60,7 @@ window.addEventListener('popstate',()=>{
  if(page==='course'){
   const state=detailedCourse&&instructorSelections.get(courseKey(detailedCourse));
   const name=new URLSearchParams(location.search).get('instructor');
-  if(state&&state.reportName!==name){state.reportName=name;state.reportTerm='all'}
+  if(state&&state.reportName!==name){state.reportName=name;state.reportSection='';state.reportTerm=window.history.state?.reportTerm||'all'}
   renderDedicated();
  }
  if(page==='classes')applyWorkspaceView();
@@ -71,7 +72,7 @@ const LINEUPS_STORAGE = 'coursewise:semester-lineups:v1';
 const PLANNER_STORAGE = 'coursewise:grade-planner:v1';
 const PASSPORT_STORAGE = 'coursewise:passport-target:v1';
 let passportTarget = 85;
-try { const savedTarget = Number(localStorage.getItem(PASSPORT_STORAGE)); if (Number.isInteger(savedTarget) && savedTarget >= 50 && savedTarget <= 100) passportTarget = savedTarget; } catch { /* local storage may be disabled */ }
+try { const savedTarget = Number(localStorage.getItem(PASSPORT_STORAGE)??85); if (Number.isInteger(savedTarget) && savedTarget >= 0 && savedTarget <= 100) passportTarget = savedTarget; } catch { /* local storage may be disabled */ }
 let plannerSettings = { target: 80, entries: {} };
 try {
   const stored = JSON.parse(localStorage.getItem(PLANNER_STORAGE) || '{}');
@@ -245,6 +246,21 @@ function latestTermSummary(profile) {
   return {latest, recorded};
 }
 
+function gradeSummary(profile){
+  const {latest}=latestTermSummary(profile);
+  if(!latest)return '';
+  const term=selectTermSections(profile,latest.yearsession);
+  const pass=term.truncated?null:aggregateDistributions(term.rows)?.passRate;
+  const delta=profile.average5==null?null:latest.average-profile.average5;
+  const note=delta==null?'':Math.abs(delta)<.05?'Matches 5-year average':`${Math.abs(delta).toFixed(1)} points ${delta<0?'below':'above'} 5-year average`;
+  const recent=profile.history.filter(t=>Number(t.yearsession.slice(0,4))>=Number(latest.yearsession.slice(0,4))-4);
+  return `<section class="grade-summary" aria-label="Course average summary">
+    <div><b>${fmtPercent(latest.average)}</b>${escapeHTML(latest.yearsession)} average<small>${note}</small></div>
+    <a href="${escapeHTML(viewHref('course','history'))}" aria-label="See grade history">${compactTrendSvg(recent,true)}</a>
+    <div><b>${fmtPercent(profile.average5)}</b>5-year average</div>
+    <div><b>${fmtPercent(pass)}</b>Passed</div></section>`;
+}
+
 function renderCourseOverview(profile) {
   const {latest}=latestTermSummary(profile);
   const metric=(label,grade)=>`<div class="overview-cell"><span>${label}</span><div><strong>${fmtPercent(grade)}</strong>${gpaNote(grade)}</div></div>`;
@@ -265,11 +281,15 @@ function rankText(value){
  }
  return String(value);
 }
-function passportStandingMarkup(p) {
+function passportStandingMarkup(p,reverse=false) {
+  if(reverse && p.distribution){
+    const mark=gradeAtPercentile(p.distribution,percentileTarget/100);
+    return `<strong>≈${fmtPercent(mark)}</strong><span>Estimated grade at percentile ${percentileTarget}</span><small>Based on grouped grades. Ties can affect rank.</small>`;
+  }
   if (!p?.target) return '<strong>—</strong><span>No complete published distribution for this selection</span>';
   const t=p.target;
   const range=t.exact ? (t.reason==='above historical support'?'Above every recorded grade':t.reason==='at or below historical support'?'At or below the historical minimum possible grade':'Exact from published counts and grade limits') : `Possible below-target range ${rankText(100-t.atLeastUpper)}–${rankText(100-t.atLeastLower)}%${t.usedExtrema?' · uses reported grade limits':''}`;
-  return `<strong>${t.exact?'':'≈'}${rankText(t.atOrAbove)}%</strong><span>Historically earned ${passportTarget}% or higher</span><small>${t.exact?'':'≈'}${rankText(t.below)} percentile · ${escapeHTML(range)}</small>`;
+  return `<strong>${t.exact?'':'≈'}${rankText(t.atOrAbove)}%</strong><span>earned ${passportTarget}% or higher</span><small>${t.exact?'':'≈'}${rankText(t.below)}% scored below</small><small class="rank-note">${escapeHTML(range)}</small>`;
 }
 function passportCoverageText(p) {
   if (!p) return 'No published grade evidence';
@@ -278,17 +298,25 @@ function passportCoverageText(p) {
   if (!p.complete) return `Grade-band counts are incomplete or withheld for ${escapeHTML(p.term||'this selection')}; no percentile is inferred.`;
   return `Complete ${escapeHTML(p.term)} grade bands · ${fmtCount(p.sampleSize)} recorded grade outcomes · ${p.distribution.sections} section${p.distribution.sections===1?'':'s'}${dated}${p.sampleSize<10?' · small sample':''}${p.target?.ignoredExtrema?' · inconsistent reported grade limits ignored':''}`;
 }
-function renderPassport(profile,key,session,section) {
-  const p=coursePassport(profile,{term:session,section,target:passportTarget});
+let percentileTarget=75;
+function gradeControls(key,p,reverse){
+ const value=reverse?percentileTarget:passportTarget;
+ const label=reverse?'Target percentile':'Target grade percentage';
+ return `<div class="grade-controls">
+  <div class="switcher">${['Grade','Percentile'].map((mode,i)=>`<button type="button" aria-pressed="${Boolean(i)===reverse}" data-rank-mode="${mode}">${mode}</button>`).join('')}</div>
+  <label><input type="number" min="0" max="100" step="1" aria-label="${label}" data-passport-number="${escapeHTML(key)}" value="${value}"/>${reverse?'':' %'}</label>
+  <input type="range" min="0" max="100" step="1" aria-label="${label} slider" value="${value}" data-passport-target="${escapeHTML(key)}"/>
+  <div class="rank-result" aria-live="polite" data-passport-standing>${passportStandingMarkup(p,reverse)}</div></div>`;
+}
+function markerGrade(p,reverse){
+ if(!reverse)return passportTarget;
+ return p.distribution?Number(gradeAtPercentile(p.distribution,percentileTarget/100).toFixed(1)):null;
+}
+function gradeStatistics(p,section){
   const c=p?.consistency;
   const threshold=mark=>`<div class="passport-rarity"><span>${mark}%+</span><strong>${p.thresholds[mark]?`${p.thresholds[mark].atOrAbove.toFixed(1)}%`:'—'}</strong></div>`;
   const median=p.median==null?'—':`${p.medianSource==='estimated from grade bands'?'≈':''}${fmtPercent(p.median)}`;
-  return `<section class="grade-passport" aria-label="Grade Difficulty Passport" data-passport-key="${escapeHTML(key)}">
-    
-    <div class="passport-interaction"><label for="passport-slider-${escapeHTML(key)}">Target grade <span class="target-number"><input type="number" min="50" max="100" step="1" aria-label="Target grade percentage" data-passport-number="${escapeHTML(key)}" value="${passportTarget}"/>%</span></label><input id="passport-slider-${escapeHTML(key)}" type="range" min="50" max="100" step="1" value="${passportTarget}" data-passport-target="${escapeHTML(key)}" aria-label="Target grade for historical standing"/>
-      <div class="passport-standing" data-passport-standing>${passportStandingMarkup(p)}</div>
-    </div>
-    <p class="passport-coverage" data-passport-coverage>${passportCoverageText(p)}</p>
+  return `    <p class="passport-coverage" data-passport-coverage>${passportCoverageText(p)}</p>
     <details class="passport-details"><summary>Distribution statistics</summary><div class="passport-quick-stats">
       <div><span>Selected ${section==='ALL'?'term':'section'} mean</span><strong>${fmtPercent(p.displayedMean)}</strong>${gpaNote(p.displayedMean)}</div>
       <div><span>Median grade</span><strong>${median}</strong><small>${p.medianSource==='published section'?'Published section median':p.medianSource==='estimated from grade bands'?'Estimated from grouped grades':'Not available'}</small></div>
@@ -296,29 +324,34 @@ function renderPassport(profile,key,session,section) {
     </div>
     <div class="passport-rarity-list" aria-label="Historical grade rarity">${[80,85,90].map(threshold).join('')}</div>
     ${c?`<p class="passport-consistency">Course-term mean range (${escapeHTML(c.first)}–${escapeHTML(c.last)}): <strong>${fmtPercent(c.min)}–${fmtPercent(c.max)}</strong> across ${c.termCount} recorded terms. This is variation in <em>term averages</em>, not individual students’ grades.</p>`:''}
-    <p class="passport-method">Historical outcomes, not a personal prediction. <a href="/data">Methodology</a></p></details>
-  </section>`;
+    <p class="passport-method">Historical outcomes, not a personal prediction. <a href="/data">Methodology</a></p></details>`;
 }
 function updatePassportSlider(event) {
   const key=event.target.dataset.passportTarget||event.target.dataset.passportNumber;
   if (!key) return false;
   const value=Number(event.target.value);
-  if (!Number.isInteger(value)||value<50||value>100) return true;
-  passportTarget=value;
-  try { localStorage.setItem(PASSPORT_STORAGE,String(value)); } catch { /* disabled */ }
+  if (!event.target.value||!Number.isInteger(value)||value<0||value>100) return true;
   const panel=event.target.closest('.distribution-panel');
-  const state=distSelections.get(key);
+  const individual=panel?.hasAttribute('data-individual');
+  const state=(individual?instructorSelections:distSelections).get(key);
   const p=profiles.get(key);
   if (!panel||!state||!p) return true;
-  const report=coursePassport(p,{term:state.session,section:state.section,target:value});
+  if(state.reverse)percentileTarget=value;
+  else{
+    passportTarget=value;
+    try { localStorage.setItem(PASSPORT_STORAGE,String(value)); } catch {}
+  }
+  const selected=individual
+    ? {rows:selectedReportRows(instructorReport(p,state.reportName,state.reportTerm),state)}
+    : selectTermSections(p,state.session,state.section);
+  const report=individual?individualRanks(selected):coursePassport(p,{term:state.session,section:state.section,target:passportTarget});
   const slider=panel.querySelector('[data-passport-target]'),number=panel.querySelector('[data-passport-number]');
   if(slider!==event.target)slider.value=String(value);
   if(number!==event.target)number.value=String(value);
-  panel.querySelector('[data-passport-standing]').innerHTML=passportStandingMarkup(report);
-  const selected=selectTermSections(p,state.session,state.section);
+  panel.querySelector('[data-passport-standing]').innerHTML=passportStandingMarkup(report,state.reverse);
   const agg=aggregateDistributions(selected.rows);
   const plot=panel.querySelector('[data-passport-histogram]');
-  if (plot&&agg) plot.innerHTML=gradeDistributionSvg(state.section==='ALL'&&selected.truncated?agg.bins.map(b=>({...b,incomplete:true})):agg.bins,`Published grades for ${state.session}`,{targetGrade:value,compact:compactCharts()});
+  if (plot&&agg) plot.innerHTML=gradeDistributionSvg(state.section==='ALL'&&selected.truncated?agg.bins.map(b=>({...b,incomplete:true})):agg.bins,`Published grades for ${individual?state.reportName:state.session}`,{targetGrade:markerGrade(report,state.reverse),compact:compactCharts()});
   return true;
 }
 
@@ -338,28 +371,25 @@ function renderDistribution(profile, key) {
   // These are view-specific values, not global state. Keeping them in this
   // renderer prevents a ReferenceError after the course API request completes.
   const options = sessionSections.map(row => `<option value="${escapeHTML(row.section)}" ${row.section === state.section ? 'selected' : ''}>Section ${escapeHTML(row.section)}</option>`).join('');
-  const sizeNote = aggregate.partialSize ? ' · some sizes unavailable' : '';
   const selection=selectTermSections(profile,state.session,state.section);
   const truncated=state.section==='ALL' && selection.truncated;
   const missing = !aggregate.fullyPublished || truncated;
   const single = chosen.length === 1 ? chosen[0] : null;
   const visibleBins=truncated?aggregate.bins.map(b=>({...b,incomplete:true})):aggregate.bins;
+  const p=coursePassport(profile,{term:state.session,section:state.section,target:passportTarget});
   const bins = gradeDistributionSvg(visibleBins,
-    `Published grade-range counts for ${state.session}${state.section==='ALL' ? ', all available sections' : `, section ${state.section}`}`, {targetGrade:passportTarget,compact:compactCharts()});
+    `Published grade-range counts for ${state.session}${state.section==='ALL' ? ', all available sections' : `, section ${state.section}`}`, {targetGrade:markerGrade(p,state.reverse),compact:compactCharts()});
   const status = Object.entries(aggregate.statuses).filter(([k,v]) => v !== null)
     .map(([k,v]) => `<span class="status-count">${escapeHTML(k)} <strong>${fmtCount(v)}</strong></span>`).join('');
   const source = [...new Set(chosen.map(x => x.source || 'unknown'))].join(' / ');
-  const termInfo = profile?.coverage?.sessionDetails?.find(item => item.yearsession === state.session);
-  const selectedAverage = single ? single.average : (termInfo?.average ?? null);
   const rate = truncated || aggregate.passRate == null ? '—' : `${aggregate.passRate.toFixed(1)}%`;
   const rowTable = `<div class="distribution-table"><table><thead><tr><th>Range</th><th>Letter</th><th>Reported count</th></tr></thead><tbody>${aggregate.bins.map(b => `<tr><td>${escapeHTML(b.range)}</td><td>${escapeHTML(b.label)}</td><td>${b.value == null ? 'Unavailable' : `${b.incomplete ? 'At least ' : ''}${fmtCount(b.value)}`}</td></tr>`).join('')}</tbody></table></div>`;
   return `<div class="distribution-panel" id="course-distribution" aria-label="Historical grade distribution">
-    <div class="distribution-toolbar"><div><h4>Grade distribution</h4></div><div class="distribution-filters"><label>Academic session<select data-filter-session="${escapeHTML(key)}">${sessions.map(s => `<option value="${escapeHTML(s)}" ${s===state.session?'selected':''}>${escapeHTML(s)}</option>`).join('')}</select></label><label>Section<select data-filter-section="${escapeHTML(key)}"><option value="ALL" ${state.section === 'ALL' ? 'selected' : ''}>All available sections</option>${options}</select></label></div></div>
-    <div class="passport-workbench"><div class="passport-chart"><div class="distribution-chart-header"><span>Published grade counts${aggregate.fullyPublished ? '' : ' · some withheld'}</span></div>
-    <div data-passport-histogram>${bins}</div>
-    <p class="chart-caption">N/A = unavailable or withheld.</p></div>${renderPassport(profile,key,state.session,state.section)}</div>
+    <div class="distribution-toolbar"><div><h4>Grade distribution</h4></div><div class="distribution-filters"><label>Academic session<select data-filter-session="${escapeHTML(key)}">${sessions.map(s => `<option value="${escapeHTML(s)}" ${s===state.session?'selected':''}>${escapeHTML(s)}</option>`).join('')}</select></label><label>Section<select data-filter-section="${escapeHTML(key)}"><option value="ALL" ${state.section === 'ALL' ? 'selected' : ''}>All sections</option>${options}</select></label></div></div>
+    <div class="grade-grid"><div data-passport-histogram>${bins}</div>${gradeControls(key,p,!!state.reverse)}</div>
+    <div class="sample">${p.complete?fmtCount(p.sampleSize)+' grades · ':''}${chosen.length} section${chosen.length===1?'':'s'}${p.sampleSize&&p.sampleSize<10?' · small sample':''}${p.fallbackOlder?' · newer records in '+escapeHTML(p.latestTerm):''}</div>
     ${missing ? `<p class="data-warning">${truncated?'The local index omits some sections from this term. Displayed counts are lower bounds, and full-term attainment is unavailable.':'Some grade bins are blank or privacy-suppressed. A ≥ count is a lower bound from published sections only; a blank is not zero. We never reconstruct withheld counts.'}</p>` : ``}
-    <details class="distribution-breakdown"><summary>View exact grade-band counts</summary>${rowTable}</details>
+    <details class="distribution-breakdown"><summary>View counts and statistics</summary>${rowTable}${gradeStatistics(p,state.section)}
     <section class="section-stats-visible" aria-label="Section statistics">
       <div class="section-stats-title"><h5>More section statistics</h5><span>${single ? `Section ${escapeHTML(single.section)}` : 'All available sections'}</span></div>
       <div class="secondary-stat-grid">
@@ -373,6 +403,49 @@ function renderDistribution(profile, key) {
     </section>
     ${status ? `<div class="status-breakdown">Historical standing counts: ${status}</div>` : ''}
     <p class="detail-copy">Source: ${escapeHTML(source)}. ${aggregate.reported != null ? `Student count: ${escapeHTML(aggregate.sizeLabel.toLowerCase())}. ` : ''}${profile.coverage?.limitedSectionHistory ? 'The local index retains only the 120 newest section records; older semesters may be incomplete. ' : ''}${chosen.length > 1 ? 'Aggregated counts include only the available sections shown for this session; individual section summaries should be used for median and quartiles. ' : ''}Counts cover source grade categories, not a guaranteed current enrollment or an exact GPA distribution.</p>
+  </details>
+  </div>`;
+}
+
+function selectedReportRows(report,state){
+  const row=report.rows.find(r=>r.yearsession+':'+r.section===state.reportSection);
+  return row?[row]:report.rows;
+}
+
+function individualRanks(report){
+  const distribution=distributionFromRows(report.rows,report.name);
+  return {distribution,target:attainmentAtGrade(distribution,passportTarget)};
+}
+
+function difference(group){
+  const d=group.difference;
+  const tone=!Number.isFinite(d)||Math.abs(d)<.05?'neutral':d>0?'positive':'negative';
+  return `<span class="change-${tone}" title="Term-matched reference: ${fmtPercent(group.referenceAverage)} across ${group.referenceSections} sections">${fmtDelta(d)}</span>`;
+}
+
+function gradeTotal(g){
+  const d=g.distribution;
+  return !d.sections?'—':(d.sections<g.sections?'≥ ':'')+fmtCount(d.total);
+}
+
+function comparisonView(active,all,state,key){
+  const options=[50,55,60,64,68,72,76,80,85,90];
+  const target=state.threshold??85;
+  const index=options.indexOf(target)+1;
+  const series=active.map(g=>({name:g.name,...g.distribution}));
+  const share=d=>d.total?rankText(100*d.counts.slice(index).reduce((a,b)=>a+b,0)/d.total)+'%':'—';
+  return `<div id="selected-instructor-comparison" tabindex="-1">
+    <button type="button" class="text-button" data-instructor-toggle-compare="${key}">← All instructors</button>
+    <div class="pair">${active.map((g,i)=>`<div class="pair-column">
+      <select aria-label="Instructor ${i+1}" data-instructor-choice="${key}" data-slot="${i}">${all.filter(item=>item.name!==active[1-i].name).map(item=>`<option ${item===g?'selected':''}>${escapeHTML(item.name)}</option>`).join('')}</select>
+      <p>${fmtPercent(g.average)} average · ${fmtCount(g.distribution.total)} grades · ${difference(g)} vs. course</p>
+      <small>${g.distribution.sections} of ${g.sections} sections with complete counts${g.shared?' · '+g.shared+' shared':''}</small>
+    </div>`).join('')}</div>
+    <div class="pair-heading"><label>Students earning <select data-instructor-threshold="${key}">${options.map(mark=>`<option value="${mark}" ${target===mark?'selected':''}>${mark}% or higher</option>`).join('')}</select></label>
+      ${series.map(d=>`<b aria-label="${escapeHTML(d.name)} earned ${target}% or higher, ${share(d)}">${share(d)}</b>`).join('')}</div>
+    <div class="grouped-comparison-plot">${groupedInstructorDistributionSvg(series,{compact:compactCharts(),thresholdIndex:index})}</div>
+    <details class="counts"><summary>View counts · complete sections only</summary><table><thead><tr><th>Grade</th>${series.map(d=>`<th>${escapeHTML(d.name)}</th>`).join('')}</tr></thead><tbody>
+    ${GRADE_BANDS.map((b,i)=>`<tr><td>${b.range}</td>${series.map(d=>`<td>${d.total?fmtCount(d.counts[i]):'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></details>
   </div>`;
 }
 
@@ -380,22 +453,39 @@ function renderInstructorSectionReport(profile, key, state) {
   if (!state.reportName) return '';
   const report = instructorReport(profile, state.reportName, state.reportTerm || 'all');
   if (!report) return '<p class="notice-text">This educator does not have section records in the requested term.</p>';
-  const aggregate = aggregateDistributions(report.rows);
-  const dist = aggregate ? gradeDistributionSvg(aggregate.bins, `${report.name}: published student counts by grade range`,{compact:compactCharts()}) : '<p class="notice-text">No grade distribution for these sections.</p>';
+  const chartRows=selectedReportRows(report,state);
+  const aggregate=aggregateDistributions(chartRows);
+  const ranks=individualRanks({rows:chartRows});
+  const dist = aggregate ? gradeDistributionSvg(aggregate.bins, `${report.name}: published student counts by grade range`,{targetGrade:markerGrade(ranks,state.reverse),compact:compactCharts()}) : '<p class="notice-text">No grade distribution for these sections.</p>';
   const termOptions = report.terms.map(t=>`<option value="${escapeHTML(t)}" ${t===state.reportTerm?'selected':''}>${escapeHTML(t)}</option>`).join('');
   const partial = !aggregate?.fullyPublished;
   const rows = report.rows.map(row => {
     const quartiles = row.p25 == null && row.p75 == null ? '—' : `${fmtPercent(row.p25)} / ${fmtPercent(row.p75)}`;
-    return `<tr><td><strong>${escapeHTML(row.yearsession)}</strong></td><td>${escapeHTML(row.section)}</td><td><strong>${fmtPercent(row.average)}</strong>${gpaNote(row.average)}</td><td>${fmtCount(row.reported)}<small>${escapeHTML(row.reportedKind || 'Students')}</small></td><td>${fmtPercent(row.median)}</td><td>${quartiles}</td><td>${fmtPercent(row.high)} / ${fmtPercent(row.low)}</td><td>${row.educators?.length>1?'Shared record':'Named record'}</td></tr>`;
+    const n=distributionFromRows([row],row.yearsession)?.n;
+    return `<details class="section-record">
+      <summary><span>${escapeHTML(row.yearsession)} · Section ${escapeHTML(row.section)}</span><span>${n==null?'—':fmtCount(n)} grades</span><span>${fmtPercent(row.average)} average</span></summary>
+      <dl>${[['Mean',fmtPercent(row.average)+gpaNote(row.average)],['Median',fmtPercent(row.median)],['25th / 75th',quartiles],['High / low',fmtPercent(row.high)+' / '+fmtPercent(row.low)],[escapeHTML(row.reportedKind||'Students'),fmtCount(row.reported)],['Attribution',row.educators?.length>1?'Shared record':'Named record']].map(([name,value])=>`<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    </details>`;
   }).join('');
   return `<section class="instructor-full-report" id="instructor-report" aria-labelledby="instructor-report-heading">
-    <div class="instructor-report-header"><div><span class="section-index">INSTRUCTOR SECTION REPORT</span><h4 id="instructor-report-heading">${escapeHTML(report.name)}</h4><a class="instructor-rmp-link" href="https://www.ratemyprofessors.com/search/professors/${key.startsWith('UBCO:')?'5436':'1413'}?q=${encodeURIComponent(report.name)}" target="_blank" rel="noopener noreferrer">Find on Rate My Professors ↗</a><p>Published sections attributed to this educator. Sections shared with other named educators may appear in more than one person's report.</p></div><button class="outline-btn" type="button" data-instructor-close="${escapeHTML(key)}">Close report</button></div>
-    <div class="instructor-report-toolbar"><label>Academic session <select data-instructor-report-term="${escapeHTML(key)}"><option value="all" ${state.reportTerm==='all'?'selected':''}>All retained sessions</option>${termOptions}</select></label><span>${report.sections} attributed section${report.sections===1?'':'s'}${report.shared?` · ${report.shared} shared`:''}</span></div>
+    <button class="text-button" type="button" data-instructor-close="${escapeHTML(key)}">← All instructors</button>
+    <div class="profile-heading"><h3 id="instructor-report-heading">${escapeHTML(report.name)}</h3><button class="outline-btn" data-compare-with>Compare with…</button></div>
+    <div class="profile-summary"><span>${fmtPercent(report.mean)} average</span><span>${difference(report)} vs. course</span><span>${gradeTotal(report)} grades</span><span>${report.sections} section${report.sections===1?'':'s'}${report.shared?' · '+report.shared+' shared':''}</span></div>
+    <div class="distribution-panel" data-individual>
+      <div class="profile-heading"><h4>Grade distribution</h4><div class="profile-filters"><select aria-label="Academic session" data-instructor-report-term="${escapeHTML(key)}"><option value="all" ${state.reportTerm==='all'?'selected':''}>All years</option>${state.reportTerm==='recent'?'<option value="recent" selected>Last 5 years</option>':''}${termOptions}</select>
+      <select aria-label="Instructor section" data-instructor-section="${escapeHTML(key)}"><option value="">All sections</option>${report.rows.map(r=>{
+        const id=r.yearsession+':'+r.section;
+        return `<option value="${escapeHTML(id)}" ${state.reportSection===id?'selected':''}>${report.history.length>1?escapeHTML(r.yearsession)+' · ':''}Section ${escapeHTML(r.section)}</option>`;
+      }).join('')}</select></div></div>
+      <div class="grade-grid"><div data-passport-histogram>${dist}</div>${gradeControls(key,ranks,!!state.reverse)}</div>
+      ${partial?'<p class="data-warning">Some counts are withheld. Visible totals are lower bounds.</p>':''}
+    </div>
+    <details class="profile-extra"><summary>Section averages over time and more statistics</summary>
+    <a class="instructor-rmp-link" href="https://www.ratemyprofessors.com/search/professors/${key.startsWith('UBCO:')?'5436':'1413'}?q=${encodeURIComponent(report.name)}" target="_blank" rel="noopener noreferrer">Find on Rate My Professors ↗</a>
     <div class="instructor-report-metrics"><div><span>Instructor section mean</span><strong>${fmtPercent(report.mean)}</strong>${gpaNote(report.mean)}<small>${escapeHTML(report.method)}</small></div><div><span>± vs same-term sections</span><strong>${fmtDelta(report.difference)}</strong><small>Matched baseline ${fmtPercent(report.referenceAverage)} · ${report.referenceSections} sections</small></div><div><span>Graded sections</span><strong>${report.graded} / ${report.sections}</strong></div><div><span>${report.partialSizes?'Known student count ≥':'Reported / enrolled total'}</span><strong>${fmtCount(report.sizeTotal)}</strong></div><div><span>Section mean range</span><strong>${fmtPercent(report.low)}–${fmtPercent(report.high)}</strong></div></div>
     <div class="instructor-report-timeline"><h5>Recorded section averages over time</h5><p>Instructor-attributed sections (green) versus the published whole-course mean in matching terms (purple). Co-taught sections may be shared; this is not an instructor-effect estimate.</p>${instructorTimelineSvg(report.history,profile.history)}</div>
-    <div class="instructor-report-distribution"><h5>Grade distribution across these sections</h5>${dist}<p class="detail-copy">${partial?'Some bins are withheld or unavailable: displayed counts may be lower bounds.':'All published grade-range bins are available for these sections.'} This combines recorded grade counts only, not individual student records. ${report.totalFromArchive > report.sections ? 'Filter excludes some of this educator’s retained sections. ' : ''}</p></div>
-    <div class="instructor-report-table-heading"><h5>Section-by-section results</h5><span>Median and quartiles belong to individual sections only</span></div>
-    <div class="instructor-scroll"><table class="instructor-table instructor-report-table"><thead><tr><th>Term</th><th>Section</th><th>Mean</th><th>Students</th><th>Median</th><th>25th / 75th</th><th>High / low</th><th>Attribution</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </details>
+    <section class="section-list" aria-label="Section-by-section results">${rows}</section>
     <p class="instructor-disclaimer">Names in the archive may represent instructors, TAs or other listed instructional staff. ${profile.coverage?.limitedSectionHistory?'The archive index retains only the newest 120 section records for this course, so older educator history is not exhaustive.':''}</p>
   </section>`;
 }
@@ -405,7 +495,9 @@ function renderInstructorComparison(profile, key) {
   const terms = availableInstructorTerms(profile);
   if (!terms.length) return `<section class="instructor-panel" id="instructor-comparison"><div class="instructor-head"><h3>Instructor section histories</h3><p>No section-level educator names are available from this course's data source. Teaching-team listings alone cannot support section-grade comparisons.</p></div></section>`;
   const linked = page === 'course' ? new URLSearchParams(location.search).get('instructor') : null;
-  const state = instructorSelections.get(key) || { period:'recent', sort:'sections', query:'', picks:[], showAll:false, showCompare:false, reportName:linked?.slice(0,120) || null, reportTerm:'all', featureName:null };
+  const state = instructorSelections.get(key) || {
+    period:terms.find(t=>profile.recentSections.some(row=>row.yearsession===t&&row.educators?.some(n=>n.trim())))||'recent',
+    sort:'mean', query:'', picks:[], showAll:false, showCompare:false, reportName:linked?.slice(0,120) || null, reportTerm:'all' };
   if (!(state.period === 'all' || state.period === 'recent' || terms.includes(state.period))) state.period='recent';
   const results = compareInstructors(profile, state.period);
   const all = results.instructors;
@@ -414,36 +506,47 @@ function renderInstructorComparison(profile, key) {
   const savedReport = state.reportName && instructorReport(profile,state.reportName,'all');
   if (savedReport) state.reportName=savedReport.name;
   else {state.reportName=null;state.reportTerm='all';}
-  if(!all.some(group=>group.name===state.featureName))
-    state.featureName=all.find(group=>group.distribution.percentages && group.graded)?.name || all[0]?.name || null;
   instructorSelections.set(key,state);
   const active = state.picks.map(name => all.find(x => x.name === name)).filter(Boolean);
   let filtered = all.filter(x => x.name.toLocaleLowerCase('en-CA').includes(state.query.toLocaleLowerCase('en-CA')));
   if (state.sort === 'mean') filtered.sort((a,b) => (b.average ?? -1) - (a.average ?? -1) || b.graded - a.graded);
   else if (state.sort === 'latest') filtered.sort((a,b) => (b.latest||'').localeCompare(a.latest||'') || b.graded - a.graded);
   else if (state.sort === 'name') filtered.sort((a,b) => a.name.localeCompare(b.name));
-  const shown = filtered;
-  const rosterClass=filtered.length>4&&!state.showAll&&!state.query?'instructor-scroll roster-preview':'instructor-scroll';
+  const shown = state.showAll||state.query?filtered:filtered.slice(0,10);
   const termOpts = terms.map(term=>`<option value="${escapeHTML(term)}" ${state.period===term?'selected':''}>${escapeHTML(term)}</option>`).join('');
-  const periodText = state.period==='recent' ? 'Most recent five academic years represented in retained sections' : state.period==='all' ? 'All retained sections' : state.period;
-  const table=shown.length?`<div class="${rosterClass}"><table class="instructor-table instructor-roster-table"><thead><tr><th title="Compare up to two instructors">Compare</th><th><button type="button" data-sort-instructor="name">Instructor ↕</button></th><th><button type="button" data-sort-instructor="mean">Mean ↕</button></th><th title="Arithmetic grade gap from the course baseline standardized to the instructor’s term mix">vs. course</th><th title="Graded / attributed sections">Sections</th></tr></thead><tbody>${shown.map(group=>{
-    const selected=state.picks.includes(group.name),delta=fmtDelta(group.difference);
-    return `<tr class="${state.featureName===group.name?'instructor-selected-row':''}"><td><input type="checkbox" data-instructor-pick="${escapeHTML(key)}" value="${escapeHTML(group.name)}" aria-label="Compare ${escapeHTML(group.name)}" ${selected?'checked':''} ${!selected&&state.picks.length>=2?'disabled title="Maximum two instructors"':''}/></td><td><button type="button" class="instructor-name" data-instructor-focus="${escapeHTML(key)}" data-instructor-name="${escapeHTML(group.name)}" aria-pressed="${state.featureName===group.name}">${escapeHTML(group.name)}</button></td><td><strong>${fmtPercent(group.average)}</strong>${gpaNote(group.average,true)}</td><td class="${!Number.isFinite(group.difference)||Math.abs(group.difference)<0.05?'delta-neutral':group.difference>0?'delta-positive':'delta-negative'}" title="Term-matched reference: ${fmtPercent(group.referenceAverage)} across ${group.referenceSections} sections"><strong>${delta}</strong></td><td>${group.graded}/${group.sections}</td></tr>`
-  }).join('')}</tbody></table></div>`:'<p class="notice-text">No matching instructors.</p>';
-  const featured=all.find(g=>g.name===state.featureName);
-  const featuredChart=featured?.distribution.percentages
-    ? instructorDistributionSvg(featured.distribution.percentages,featured.distribution.counts,{title:`${featured.name}, published grade outcomes across complete attributed sections`,compact:compactCharts()})
-    : '<p class="notice-text">No complete grade-band counts for these sections. The section means can still be viewed below.</p>';
-  const featureMarkup=featured?`<div class="instructor-feature" id="instructor-featured"><div class="inspector-title"><h4>${escapeHTML(featured.name)}</h4><button class="text-button" type="button" data-instructor-report="${escapeHTML(key)}" data-instructor-name="${escapeHTML(featured.name)}">Section history →</button></div><div class="inspector-metric"><strong>${fmtPercent(featured.average)}</strong>${gpaNote(featured.average)}<span class="inspector-delta">${fmtDelta(featured.difference)} vs. course</span></div><p class="inspector-sample">${fmtCount(featured.distribution.total)} grades · ${featured.graded}/${featured.sections} sections · ${escapeHTML(featured.latest||'—')}</p>${featuredChart}<p class="inspector-sample">${featured.distribution.sections} complete distributions · ${featured.method.startsWith('student')?'student-weighted mean':'section-weighted mean'}${featured.shared?' · '+featured.shared+' shared sections':''}</p>${results.truncated?'<p class="data-warning">Only the latest 120 sections are retained.</p>':''}</div>`:'';
-  const report = renderInstructorSectionReport(profile,key,state);
-  if(report&&state.reportName)return `<section class="instructor-panel instructor-history-view" id="instructor-comparison" aria-label="Instructor section history">${report}</section>`;
-  const comparisons=active.length?`<div class="instructor-compare-grid">${active.map((group,index)=>`<article class="instructor-compare-card"><strong><span class="compare-swatch series-${index}"></span>${escapeHTML(group.name)}</strong><div class="inspector-metric"><b>${fmtPercent(group.average)}</b>${gpaNote(group.average)}</div><small>${fmtCount(group.distribution.total)} grades · ${group.distribution.sections}/${group.sections} complete sections</small><button type="button" class="text-button" data-instructor-report="${escapeHTML(key)}" data-instructor-name="${escapeHTML(group.name)}">History →</button></article>`).join('')}</div><div class="grouped-comparison-plot">${groupedInstructorDistributionSvg(active.map(g=>({name:g.name,percentages:g.distribution.percentages,counts:g.distribution.counts})),{compact:compactCharts()})}</div>`:'';
-  return `<section class="instructor-panel" id="instructor-comparison" aria-labelledby="instructor-title"><div class="instructor-head"><h3 id="instructor-title">Instructors</h3><div class="instructor-controls"><select aria-label="Period" data-instructor-period="${escapeHTML(key)}"><option value="recent" ${state.period==='recent'?'selected':''}>Last 5 years</option><option value="all" ${state.period==='all'?'selected':''}>All years</option>${termOpts}</select><select aria-label="Sort instructors" data-instructor-sort="${escapeHTML(key)}"><option value="sections" ${state.sort==='sections'?'selected':''}>Most sections</option><option value="mean" ${state.sort==='mean'?'selected':''}>Highest mean</option><option value="latest" ${state.sort==='latest'?'selected':''}>Latest</option><option value="name" ${state.sort==='name'?'selected':''}>Name A–Z</option></select></div></div>
-    <div class="instructor-workbench"><div class="instructor-roster"><div class="roster-search"><input type="search" aria-label="Find instructor" data-instructor-query="${escapeHTML(key)}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/><span>${filtered.length} instructors</span></div>${table}${filtered.length>4&&!state.query?`<button type="button" class="roster-more text-button" data-instructor-more="${escapeHTML(key)}">${state.showAll?'Show fewer instructors':`All ${filtered.length} instructors ↓`}</button>`:""}<p class="roster-help">Select a name or check two to compare.</p></div><div class="instructor-inspector" id="selected-instructor-comparison">${state.showCompare&&active.length===2?`<div class="inspector-title"><h4>Comparison</h4><button type="button" class="text-button" data-instructor-toggle-compare="${escapeHTML(key)}">Clear</button></div>${comparisons}`:featureMarkup}</div></div>
-    ${report}
-    <details class="instructor-method"><summary>About these grades</summary><p>Same-term mean differences are arithmetic grade gaps, with the course baseline weighted to the instructor’s term mix. Includes the instructor’s own sections; only complete published bins are used for distributions. Shared attribution and incomplete records limit interpretation. <a href="/data">Methodology</a></p></details>
-  </section>`;
-
+  const k=escapeHTML(key);
+  const report=renderInstructorSectionReport(profile,key,state);
+  if(report)return `<section class="instructor-panel" id="instructor-comparison">${report}</section>`;
+  const period=`<select class="roster-period" aria-label="Period" data-instructor-period="${k}"><option value="recent" ${state.period==='recent'?'selected':''}>Last 5 years</option><option value="all" ${state.period==='all'?'selected':''}>All years</option>${termOpts}</select>`;
+  const methodology=`<details class="instructor-method"><summary>About these grades</summary><p>Differences compare section averages to the course in matching terms, including each instructor’s own sections. Averages use student counts when available. Grade totals use complete sections only. Shared sections can appear for multiple instructors. <a href="/data">Methodology</a></p></details>`;
+  if(state.showCompare&&active.length===2)return `<section class="instructor-panel" id="instructor-comparison">${period}${comparisonView(active,all,state,k)}${methodology}</section>`;
+  const table=shown.length?`<table class="roster-table"><thead><tr>
+    <th aria-label="Compare"></th><th><button data-sort-instructor="name">Instructor</button></th>
+    <th><button data-sort-instructor="mean">Average</button></th><th title="Difference from the course average in matching terms">vs. course ⓘ</th>
+    <th>Grades</th><th><button data-sort-instructor="sections">Sections</button></th></tr></thead><tbody>
+    ${shown.map(g=>{
+      const name=escapeHTML(g.name);
+      const checked=state.picks.includes(g.name);
+      return `<tr><td><input type="checkbox" data-instructor-pick="${k}" value="${name}" aria-label="Compare ${name}" ${checked?'checked':''}></td>
+        <td><a class="roster-link" href="${escapeHTML(instructorUrl(detailedCourse,g.name))}" data-instructor-report="${k}" data-instructor-name="${name}">${name}</a><small>${gradeTotal(g)} grades · ${g.sections} sec.</small></td>
+        <td>${fmtPercent(g.average)}${g.average==null?'':`<meter aria-hidden="true" max="100" value="${g.average}"></meter>`}</td>
+        <td>${difference(g)}</td><td>${gradeTotal(g)}</td>
+        <td title="Graded / attributed sections">${g.graded===g.sections?g.sections:g.graded+'/'+g.sections}<span aria-hidden="true">›</span></td></tr>`;
+    }).join('')}</tbody></table>`:'<p class="notice-text">No matching instructors. Try another session or name.</p>';
+  const mean=profile.history?.find(r=>r.yearsession===state.period)?.average;
+  return `<section class="instructor-panel" id="instructor-comparison" aria-labelledby="instructor-title">${period}
+    <div class="roster-top"><h3 id="instructor-title">Instructors <span>${filtered.length}</span></h3>
+      <div class="roster-tools" ${all.length<=4?'hidden':''}>
+      <input type="search" aria-label="Find instructor" data-instructor-query="${k}" placeholder="Find instructor…" value="${escapeHTML(state.query)}"/>
+      <select aria-label="Sort instructors" data-instructor-sort="${k}">${Object.entries({mean:'Average',sections:'Sections',latest:'Latest',name:'Name'}).map(([id,title])=>`<option value="${id}" ${state.sort===id?'selected':''}>${title}</option>`).join('')}</select></div>
+      <button type="button" data-start-compare class="outline-btn" ${all.length<2?'disabled':''}>${state.picks.length?'Cancel':'Compare'}</button>
+      <span class="compare-hint" role="status">${state.picks.length?'Select another instructor':all.length>1?'Select two to compare':''}</span>
+    </div>
+    ${state.picks.length?`<p class="picked">Comparing ${escapeHTML(state.picks[0])}</p>`:''}
+    ${table}
+    ${filtered.length>10&&!state.query?`<button class="text-button roster-more" type="button" data-instructor-more="${k}">${state.showAll?'Show fewer instructors':`All ${filtered.length} instructors ↓`}</button>`:''}
+    <p class="roster-note">${[mean!=null?'Course average '+fmtPercent(mean):'',results.unassigned?`${results.unassigned} section${results.unassigned===1?' has':'s have'} no listed instructor`:'',results.truncated&&['all','recent'].includes(state.period)?'Limited section history':''].filter(Boolean).join(' · ')}</p>
+    ${methodology}</section>`;
 }
 
 function renderCourse(c, standalone = false) {
@@ -490,10 +593,10 @@ function renderCourse(c, standalone = false) {
     <p class="detail-copy">Data source: ${escapeHTML(profile?.source?.stats||'unavailable')}. ${profile?.coverage?.yearsessions??0} terms with published averages. Suppressed grade bins are never estimated. <a href="${UBC_GPA_SOURCE}" target="_blank" rel="noopener noreferrer">UBC 4.33 conversion source ↗</a>.</p>`:""}
   </div>`;
   return `<article class="course-item standalone-course" data-key="${escapeHTML(key)}">
-    <div class="course-head"><div class="course-title-block"><strong>${escapeHTML(courseLabel(c))}</strong><small>${escapeHTML(profile?.title||'Historical course overview')}${section}</small></div><button class="outline-btn add-explored" type="button" data-add-explored="${escapeHTML(key)}">+ My Classes</button></div>
-    <div class="course-data-availability">${error||pending||profile?.average==null?status:""}${coverageHint}</div>
-    ${renderCourseOverview(profile)}
-    <nav class="view-tabs" aria-label="Course report views">${[["instructors","Instructors"],["grades","Grades"],["history","History"]].map(([v,label])=>`<a href="${escapeHTML(viewHref("course",v))}" data-course-view="${v}" ${currentView("course")===v?'aria-current="page"':""}>${label}</a>`).join("")}</nav>
+    <div class="course-head"><div class="course-title-block"><strong>${escapeHTML(courseLabel(c))}</strong><small>${escapeHTML(profile?.title||'Historical course overview')}${section}</small></div>${bookmarkButton(c)}<button class="outline-btn add-explored" type="button" data-add-explored="${escapeHTML(key)}">+ My Classes</button></div>
+    <div class="course-data-availability">${error||pending||profile?.average==null?status:""}${newerVariants.length||currentView('course')==='history'?coverageHint:''}</div>
+    ${currentView('course')==='grades'?gradeSummary(profile):currentView('course')==='history'?renderCourseOverview(profile):''}
+    <nav class="view-tabs" aria-label="Course report views">${[["grades","Grades"],["instructors","Instructors"],["history","History"]].map(([v,label])=>`<a href="${escapeHTML(viewHref("course",v))}" data-course-view="${v}" ${currentView("course")===v?'aria-current="page"':""}>${label}</a>`).join("")}</nav>
     ${details}
   </article>`;
 }
@@ -755,7 +858,7 @@ $('manualForm').addEventListener('submit',async e=>{
     }
     if(accepted.length){addCourses(accepted);$('manualCode').value='';}
     if(rejected.length){
-      out.innerHTML=`<strong>${rejected.map(x=>escapeHTML(courseLabel(x.course))).join(', ')}: not found in the local historical catalog.</strong><span> Check the code or choose a match:</span>${rejected.flatMap(item=>item.suggestions.slice(0,3)).slice(0,6).map(c=>`<button type="button" class="manual-suggestion" data-manual-suggestion="${escapeHTML(`${c.campus}:${c.subject}:${c.course}`)}">${escapeHTML(c.subject)} ${escapeHTML(c.course)} · ${escapeHTML(c.title||'Course title unavailable')}</button>`).join('')}`;
+      out.innerHTML=`<strong>${rejected.map(x=>escapeHTML(courseLabel(x.course))).join(', ')}: not found in the local historical catalog.</strong><span> Check the code or choose a match:</span>${rejected.flatMap(item=>item.suggestions.slice(0,3)).slice(0,6).map(c=>`<button type="button" class="manual-suggestion" data-manual-suggestion="${escapeHTML(`${c.campus}:${c.subject}:${c.course}`)}">${escapeHTML(c.subject)} ${escapeHTML(c.course)} · ${escapeHTML(c.instructor||c.title||'Course title unavailable')}</button>`).join('')}`;
     } else out.textContent=`${accepted.length} course${accepted.length===1?'':'s'} added.`;
   }catch(err){if(request===manualSearchRequest)out.textContent=err.message||'Could not verify this course right now.';}
   finally{if(request===manualSearchRequest)button.disabled=false;}
@@ -890,6 +993,7 @@ function renderDedicated() {
     document.title = `${courseLabel(detailedCourse)} · Coursewise`;
     return;
   }
+  $('courseCampus').textContent=detailedCourse.campus==='UBCO'?'UBC Okanagan':'UBC Vancouver';
   $('courseViewStatus').hidden = true;
   $('courseView').innerHTML = renderCourse(detailedCourse, true);
   if (window.location.hash === '#instructor-report') {
@@ -956,11 +1060,13 @@ $('courseCards').addEventListener('change',changeDistributionFilter);
 $('courseView').addEventListener('change',changeDistributionFilter);
 function updateInstructorPanel(event) {
   const input = event.target;
-  const key = input.dataset.instructorPeriod || input.dataset.instructorSort || input.dataset.instructorQuery || input.dataset.instructorPick || input.dataset.instructorReportTerm;
+  const key = input.dataset.instructorPeriod || input.dataset.instructorSort || input.dataset.instructorQuery || input.dataset.instructorPick || input.dataset.instructorReportTerm || input.dataset.instructorSection || input.dataset.instructorChoice || input.dataset.instructorThreshold;
   if (!key || !detailedCourse || courseKey(detailedCourse) !== key) return false;
   const state = instructorSelections.get(key);
   if (!state) return false;
   if (input.dataset.instructorPeriod) { state.period=input.value; state.query=''; state.picks=[]; state.showCompare=false; }
+  if (input.dataset.instructorChoice) state.picks[Number(input.dataset.slot)]=input.value;
+  if (input.dataset.instructorThreshold) state.threshold=Number(input.value);
   if (input.dataset.instructorSort) state.sort=input.value;
   if (input.dataset.instructorQuery) state.query=input.value.slice(0,100);
   if (input.dataset.instructorPick) {
@@ -969,12 +1075,22 @@ function updateInstructorPanel(event) {
     state.showCompare=state.picks.length===2;
     if(state.showCompare)recordUsage('instructor_compare');
   }
-  if (input.dataset.instructorReportTerm) state.reportTerm=input.value;
+  if (input.dataset.instructorReportTerm) {state.reportTerm=input.value;state.reportSection='';}
+  if (input.dataset.instructorSection) state.reportSection=input.value;
   const current = $('courseView').querySelector('#instructor-comparison');
   if (!current) return true;
   const profile=profiles.get(key);
   current.outerHTML=renderInstructorComparison(profile,key);
-  if (!input.dataset.instructorQuery) {const attr=Object.keys(input.dataset).find(k=>k.startsWith('instructor'));if(attr){const next=[...document.querySelectorAll('#instructor-comparison input, #instructor-comparison select')].find(el=>el.dataset[attr]===key&&(!input.dataset.instructorPick||el.value===input.value));next?.focus({preventScroll:true});}if(input.dataset.instructorPick&&input.checked&&state.showCompare&&matchMedia('(max-width:900px)').matches){document.querySelector('#selected-instructor-comparison')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}}
+  if(input.dataset.instructorPick&&state.showCompare){
+    const comparison=document.querySelector('#selected-instructor-comparison');
+    comparison?.focus({preventScroll:true});
+    comparison?.scrollIntoView({block:'nearest'});
+  }else if (!input.dataset.instructorQuery) {
+    const attr=Object.keys(input.dataset).find(k=>k.startsWith('instructor'));
+    const controls=document.querySelectorAll('#instructor-comparison input, #instructor-comparison select');
+    const next=[...controls].find(el=>el.dataset[attr]===key&&el.dataset.slot===input.dataset.slot&&(!input.dataset.instructorPick||el.value===input.value));
+    next?.focus({preventScroll:true});
+  }
   if (input.dataset.instructorQuery) {
     const field=$('courseView').querySelector('[data-instructor-query]');
     field?.focus();field?.setSelectionRange(state.query.length,state.query.length);
@@ -983,30 +1099,58 @@ function updateInstructorPanel(event) {
 }
 $('courseView').addEventListener('input',e=>{ if (updatePassportSlider(e)) return; if(e.target.dataset.instructorQuery)updateInstructorPanel(e); });
 $('courseView').addEventListener('change',e=>{
-   if(e.target.dataset.passportNumber){if(!Number.isInteger(Number(e.target.value))||Number(e.target.value)<50||Number(e.target.value)>100)e.target.value=String(passportTarget);updatePassportSlider(e);return;}
-  if(e.target.dataset.instructorPeriod || e.target.dataset.instructorSort || e.target.dataset.instructorPick || e.target.dataset.instructorReportTerm)updateInstructorPanel(e);
+   if(e.target.dataset.passportNumber){if(!e.target.value||!Number.isInteger(Number(e.target.value))||Number(e.target.value)<0||Number(e.target.value)>100)e.target.value=e.target.closest('.grade-controls').querySelector('input[type=range]').value;updatePassportSlider(e);return;}
+  if(e.target.dataset.instructorSection || e.target.dataset.instructorChoice || e.target.dataset.instructorThreshold || e.target.dataset.instructorPeriod || e.target.dataset.instructorSort || e.target.dataset.instructorPick || e.target.dataset.instructorReportTerm)updateInstructorPanel(e);
 });
 $('courseView').addEventListener('click',e=>{
   if(e.target.closest('[data-retry-course]')&&detailedCourse){errors.delete(courseKey(detailedCourse));fetchDedicated(detailedCourse);return;}
   const sort=e.target.closest('[data-sort-instructor]');if(sort){const select=$('courseView').querySelector('[data-instructor-sort]');if(select){select.value=sort.dataset.sortInstructor;updateInstructorPanel({target:select});}return;}
-  const focus=e.target.closest('[data-instructor-focus]');
-  if(focus && detailedCourse && focus.dataset.instructorFocus===courseKey(detailedCourse)){
-    const key=focus.dataset.instructorFocus;
-    const state=instructorSelections.get(key);
-    if(state){state.featureName=focus.dataset.instructorName;state.showCompare=false;state.picks=[];const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(key),key);if(matchMedia('(max-width:900px)').matches)$('courseView').querySelector('#instructor-featured')?.scrollIntoView({behavior:'smooth',block:'start'});}
+  const mode=e.target.closest('[data-rank-mode]');
+  if(mode && detailedCourse){
+    const key=courseKey(detailedCourse);
+    const state=(mode.closest('[data-individual]')?instructorSelections:distSelections).get(key);
+    state.reverse=mode.dataset.rankMode==='Percentile';
+    const panel=mode.closest('.distribution-panel');
+    const individual=panel.hasAttribute('data-individual');
+    const profile=profiles.get(key);
+    const markup=individual?renderInstructorSectionReport(profile,key,state):renderDistribution(profile,key);
+    const container=individual?mode.closest('#instructor-report'):panel;
+    container.outerHTML=markup;
+    $('courseView').querySelector('[data-rank-mode][aria-pressed=true]')?.focus({preventScroll:true});
     return;
   }
-  const openReport = e.target.closest('[data-instructor-report]');
+  if(e.target.closest('[data-start-compare]')||e.target.closest('[data-compare-with]')){
+    const state=instructorSelections.get(courseKey(detailedCourse));
+    if(state.reportName){
+      state.picks=[state.reportName];state.period=state.reportTerm;state.reportName=null;state.query='';
+      window.history.replaceState(null,'',courseUrl(detailedCourse));
+    }else if(state.picks.length)state.picks=[];
+    else{
+      const picks=$('courseView').querySelectorAll('[data-instructor-pick]');
+      if(picks.length>=2){
+        state.picks=[picks[0].value,picks[1].value];state.showCompare=true;
+        recordUsage('instructor_compare');
+      }else{
+        $('courseView').querySelector('.compare-hint').textContent='Clear the name filter to compare';
+        return;
+      }
+    }
+    renderDedicated();return;
+  }
+  const openReport = e.target.closest('[data-instructor-report]') ||
+    e.target.closest('.roster-table td:not(:first-child)')?.parentElement.querySelector('.roster-link');
   if (openReport && detailedCourse && openReport.dataset.instructorReport===courseKey(detailedCourse)) {
     const key=openReport.dataset.instructorReport;
     const state=instructorSelections.get(key);
     const report=instructorReport(profiles.get(key),openReport.dataset.instructorName,'all');
     if (state && report) {
-      state.reportName=report.name;state.reportTerm='all';
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+      e.preventDefault?.();
+      state.reportName=report.name;state.reportTerm=state.period;state.reportSection='';
       const current=$('courseView').querySelector('#instructor-comparison');
       if (current) current.outerHTML=renderInstructorComparison(profiles.get(key),key);
       const url=new URLSearchParams({campus:detailedCourse.campus,subject:detailedCourse.subject,course:detailedCourse.course,instructor:report.name});
-      window.history?.pushState?.(null,'',`/course?${url}#instructor-report`);
+      window.history?.pushState?.({reportTerm:state.reportTerm},'',`/course?${url}#instructor-report`);
       $('courseView').querySelector('#instructor-report')?.scrollIntoView?.({behavior:'smooth',block:'start'});
     }
     return;
@@ -1026,6 +1170,15 @@ $('courseView').addEventListener('click',e=>{
   const more = e.target.closest('[data-instructor-more]')?.dataset.instructorMore;
   if (more && detailedCourse && more === courseKey(detailedCourse)) {
     const state=instructorSelections.get(more);if(state){state.showAll=!state.showAll;const current=$('courseView').querySelector('#instructor-comparison');if(current)current.outerHTML=renderInstructorComparison(profiles.get(more),more);}return;
+  }
+  const mark=e.target.closest('.save-mark');
+  if(mark && detailedCourse){
+    const {campus,subject,course}=detailedCourse;
+    const rows=bookmarks(),others=rows.filter(c=>courseKey(c)!==courseKey(detailedCourse));
+    writeLocal(bookmarkKey,rows.length===others.length?[{campus,subject,course},...others]:others);
+    mark.outerHTML=bookmarkButton(detailedCourse);
+    document.querySelector('.save-mark')?.focus();
+    return;
   }
   const add=e.target.closest('[data-add-explored]')?.dataset.addExplored;
   if(add && detailedCourse) {
@@ -1069,7 +1222,26 @@ const recentKey='coursewise:recent-public-courses',campusKey='coursewise:preferr
 const storedCampus=readLocal(campusKey,'UBCV');if(['UBCV','UBCO'].includes(storedCampus))$('homeCampus').value=storedCampus;
 $('homeCampus').addEventListener('change',()=>writeLocal(campusKey,$('homeCampus').value));
 const recents=()=>{const v=readLocal(recentKey,[]);return Array.isArray(v)?v.filter(c=>c&&validApiPath(c.campus,c.subject,c.course)).slice(0,4):[]};
-function renderRecents(){const rows=recents();$('recentCourses').hidden=!rows.length;$('recentCourseLinks').innerHTML=rows.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><strong>${escapeHTML(courseLabel(c))}</strong>${c.campus==='UBCO'?'<small>UBCO</small>':''}</a>`).join('')}
+function instructorUrl(c,name) {
+ return courseUrl(c)+'&instructor='+encodeURIComponent(name)+'#instructor-report';
+}
+const bookmarkKey='coursewise:bookmarks';
+function bookmarks(){
+ const rows=readLocal(bookmarkKey,[]);
+ return Array.isArray(rows)?rows.filter(c=>c&&validApiPath(c.campus,c.subject,c.course)):[];
+}
+function bookmarkButton(c){
+ const saved=bookmarks().some(item=>courseKey(item)===courseKey(c));
+ return `<button type="button" class="save-mark" aria-label="Bookmark course" aria-pressed="${saved}" title="${saved?'Remove bookmark':'Bookmark course'}"><svg width="20" height="20" viewBox="0 0 20 20" fill="${saved?'currentColor':'none'}" aria-hidden="true"><path d="M4 18V3Q4 2 5 2H15Q16 2 16 3V18L10 14Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>`;
+}
+function renderRecents(){
+ const saved=bookmarks();
+ $('bookmarks').hidden=!saved.length;
+ if(saved.length)$('bookmarks').querySelector('div').innerHTML=saved.map(c=>`<a href="${escapeHTML(courseUrl(c))}">${escapeHTML(courseLabel(c))} · ${c.campus}</a>`).join('');
+ const rows=recents();
+ const popular=document.querySelector('.popular-searches');
+ if(popular)popular.hidden=!!rows.length;
+ $('recentCourses').hidden=!rows.length;$('recentCourseLinks').innerHTML=rows.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><strong>${escapeHTML(courseLabel(c))}</strong>${c.campus==='UBCO'?'<small>UBCO</small>':''}</a>`).join('')}
 if(page==='course'&&detailedCourse){const c=detailedCourse;writeLocal(recentKey,[{campus:c.campus,subject:c.subject,course:c.course},...recents().filter(x=>courseKey(x)!==courseKey(c))].slice(0,6))}
 renderRecents();$('clearRecent').addEventListener('click',()=>{writeLocal(recentKey,[]);renderRecents()});
 // Close disclosure menus when leaving them, including keyboard dismissal.
@@ -1098,7 +1270,7 @@ function setupCourseAutocomplete(formId,inputId,campusId,messageId){
  function focusResult(i){const a=links();if(!a.length)return;index=(i+a.length)%a.length;a[index].focus()}
  function render(list,heading,footer=''){
    rows=list;index=-1;panel.classList.add('search-popup');panel.classList.remove('error');
-   panel.innerHTML=`<div class="search-result-label">${heading}</div><div class="course-suggestions">${list.map(c=>`<a class="course-suggestion" href="${escapeHTML(courseUrl(c))}"><span class="suggestion-code">${escapeHTML(courseLabel(c))}</span><span class="suggestion-title">${escapeHTML(c.title||'Course title unavailable')}${c.campus!==campus.value?` <small>· ${c.campus==='UBCO'?'Okanagan':'Vancouver'}</small>`:''}</span><span class="suggestion-arrow" aria-hidden="true">↗</span></a>`).join('')}${footer}</div>`;
+   panel.innerHTML=`<div class="search-result-label">${heading}</div><div class="course-suggestions">${list.map(c=>`<a class="course-suggestion" href="${escapeHTML(c.instructor?instructorUrl(c,c.instructor):courseUrl(c))}"><span class="suggestion-code">${escapeHTML(courseLabel(c))}</span><span class="suggestion-title">${escapeHTML(c.instructor||c.title||'Course title unavailable')}${c.campus!==campus.value?` <small>· ${c.campus==='UBCO'?'Okanagan':'Vancouver'}</small>`:''}</span><span class="suggestion-arrow" aria-hidden="true">↗</span></a>`).join('')}${footer}</div>`;
    input.setAttribute('aria-expanded','true');
  }
  async function query(submit=false){
@@ -1110,10 +1282,10 @@ function setupCourseAutocomplete(formId,inputId,campusId,messageId){
     const response=await fetch('/api/course-search?'+new URLSearchParams({campus:camp,q:raw,mode:'autocomplete'}),{signal:controller.signal});const result=await response.json();
     if(request!==epoch)return;
     if(!response.ok)throw Error(result.error||'Search unavailable');
-    const found=result.found&&result.course;const list=[...(found?[result.course]:[]),...(result.suggestions||[])].slice(0,8);
+    const found=result.found&&result.course;const list=[...(found?[result.course]:[]),...(result.people||[]),...(result.suggestions||[])].slice(0,8);
     if(submit&&found){recordUsage('search_success');window.location.assign(courseUrl(result.course));return}
     const more=`<a class="search-all" href="/explore?${new URLSearchParams({q:raw,campus:camp})}">Browse all matching courses →</a>`;
-    render(list,list.length?(result.matchKind==='similar'||(submit&&!found&&!result.matchKind)?'Course not found · Did you mean:':'Matching courses'):'No matching course found',more);
+    render(list,result.people?.length?'Instructors and courses':list.length?(result.matchKind==='similar'||(submit&&!found&&!result.matchKind)?'Course not found · Did you mean:':'Matching courses'):'No matching course found',more);
     if(submit&&!found)recordUsage('search_no_match');
    }catch(err){if(request!==epoch||err.name==='AbortError')return;render([],'Search temporarily unavailable','<span class="search-all">Try again or browse courses.</span>')}
  }
@@ -1128,6 +1300,16 @@ function setupCourseAutocomplete(formId,inputId,campusId,messageId){
  form.parentElement.addEventListener('focusout',e=>{const next=e.relatedTarget;if(next&&!form.contains(next)&&!panel.contains(next))close()});
  panel.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.target.closest('a'))e.preventDefault()});
  panel.addEventListener('click',e=>{const link=e.target.closest('a.course-suggestion');if(link&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();recordUsage('search_success');window.location.assign(link.href)}});
+}
+if(page==='course'||page==='home'){
+ document.addEventListener('keydown',e=>{
+   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+     e.preventDefault();
+     const input=$(page==='course'?'reportCode':'homeCode');
+     input.focus();input.select();
+   }
+ });
+ if(/Mac|iPhone|iPad/.test(globalThis.navigator?.platform))for(const key of document.querySelectorAll('kbd'))key.textContent='⌘ K';
 }
 setupCourseAutocomplete('homeForm','homeCode','homeCampus','homeMessage');
 $('reportCampus').value=detailedCourse?.campus||storedCampus;
@@ -1313,3 +1495,27 @@ $('quickGpa').addEventListener('input',updateQuickGpa);updateQuickGpa();
 // student returns to a saved course lineup after viewing a full report.
 render();
 if (page === 'classes') refreshAll();
+
+// Decorative histograms. Use independent sampling so the two silhouettes
+// retain their narrow gaps and irregular groups of highlighted bars on phones.
+if(page==='home' && typeof ResizeObserver!=='undefined'){
+  const host=$('ridges');
+  const layers=[
+    {peaks:[58,65,74,89,81,100,78,84,75,66,69,60,52,47,41,32,21,26,34,43,49,57,51,66,74,81,73,84,97,85,88,80,73],
+     runs:[[.073,.106],[.21,.25],[.36,.395],[.536,.577],[.686,.715],[.859,.893],[.919,.951]]},
+    {peaks:[36,43,58,54,71,47,79,56,49,56,50,47,39,36,30,34,29,26,22,16,15,18,20,25,30,38,49,40,42,38,46,58,49,44,51,65,70,60,54,44,47],
+     runs:[[.009,.018],[.047,.133],[.148,.169],[.212,.273],[.35,.381],[.421,.432],[.462,.536],[.631,.67],[.71,.76],[.772,.791],[.855,.867],[.924,.983]]}
+  ];
+  new ResizeObserver(([entry])=>{
+    const w=entry.contentRect.width;
+    if(!w)return;
+    host.innerHTML=layers.map(({peaks,runs},k)=>{
+      const n=Math.round(w/(w<600?4+k:7+k));
+      return `<svg width="100%" height="100%" viewBox="0 0 ${w} 100" preserveAspectRatio="none">`+Array.from({length:n},(_,i)=>{
+        const x=(i+.5)/n,t=x*(peaks.length-1),lo=Math.floor(t);
+        const height=peaks[lo]+(peaks[lo+1]-peaks[lo])*(t-lo)+Math.sin(i*3.75+k)*1.4;
+        return `<rect x="${(w*i/n+.65).toFixed(2)}" width="${(w/n-1.3).toFixed(2)}" y="${(100-height).toFixed(2)}" rx="3" ry="1.5" class="${runs.some(([a,b])=>x>=a&&x<b)?'lit':''}" height="105"/>`;
+      }).join('')+'</svg>';
+    }).join('');
+  }).observe(host);
+}

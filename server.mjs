@@ -54,12 +54,13 @@ function ensureData(res) {
  }
  addTiming(res,'archive',started);
 }
+let instructorIndex;
 function ensureCatalog(res){
  ensureData(res);
  if(!localCount||catalogInitialized)return;
  const started=performance.now();
  const built=sharded?readGzip(path.join(dataRoot,'catalog.json.gz')):makeCatalog(localIndex);
- catalog=built.catalog;catalogSubjects=built.catalogSubjects;
+ instructorIndex=built.instructors;catalog=built.catalog;catalogSubjects=built.catalogSubjects;
  catalogInitialized=true;addTiming(res,'catalog',started);
 }
 function getLocalProfile(key,res){
@@ -142,7 +143,19 @@ const server = http.createServer(async (req, res) => {
     if(!/^(UBCV|UBCO)$/.test(campus)||q.length>80)return sendJSON(res,400,{error:'Invalid course search.'});
     ensureCatalog(res);
     if(!localCount)return sendJSON(res,503,{error:'Course search requires the complete local grade archive. Download the with-data version or import the source dataset.'});
-    return sendJSON(res,200,url.searchParams.get('mode')==='autocomplete'?autocompleteCourses(catalog,campus,q):findCourseMatches(catalog,campus,q));
+    if(url.searchParams.get('mode')!=='autocomplete') return sendJSON(res,200,findCourseMatches(catalog,campus,q));
+    const result=autocompleteCourses(catalog,campus,q);
+    const query=q.trim().toLowerCase();
+    if(!result.found && query.length>=3 && !/\d/.test(query)){
+      const people=[];
+      for(const [name,index] of instructorIndex?.[campus] || []){
+        if(!name.toLowerCase().includes(query))continue;
+        const {subject,course,latest}=catalog[index];
+        people.push({campus,subject,course,latest,instructor:name});
+      }
+      result.people=people.sort((a,b)=>b.latest.localeCompare(a.latest)).slice(0,4);
+    }
+    return sendJSON(res,200,result);
   }
   if (url.pathname === '/api/course') {
     const campus = url.searchParams.get('campus') || '';

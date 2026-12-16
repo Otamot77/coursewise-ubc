@@ -142,8 +142,8 @@ test('course reports use explicit SVG histograms and saved lineups show compact 
   const body=await app.text();
   assert.match(body,/function renderCourseOverview/);
   assert.match(body,/lineup-row/);
-  assert.match(body,/instructor-workbench/);
-  assert.match(body,/passport-workbench/);
+  assert.match(body,/roster-table/);
+  assert.match(body,/grade-grid/);
   assert.match(body,/Highest and lowest course-term averages/);
 });
 

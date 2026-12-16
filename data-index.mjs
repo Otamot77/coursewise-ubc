@@ -1,14 +1,20 @@
 import { chooseDistribution } from './lib/planner.mjs';
 export const SHARDS=128;
-export const CATALOG_VERSION=3;
+export const CATALOG_VERSION=4;
 export function shardFor(key){
  let hash=2166136261;
  for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619);
  return (hash>>>0)%SHARDS;
 }
 export function makeCatalog(localIndex){
-    const catalog = Object.entries(localIndex).map(([key, profile]) => {
+    const instructors = {UBCV:[], UBCO:[]};
+    const catalog = Object.entries(localIndex).map(([key, profile], index) => {
       const [campus, subject, course] = key.split(':');
+      // Keep names separate from course records returned by Browse.
+      const names=new Set((profile.recentSections || []).flatMap(row => row.educators || []));
+      for (const name of names) {
+        if (typeof name==='string' && name.trim()) instructors[campus].push([name.trim(),index]);
+      }
       const title = profile.stats?.course_title || '';
       const average = profile.stats?.average ?? null;
       const latest = profile.coverage?.latestPublished || profile.coverage?.latest || '';
@@ -28,5 +34,5 @@ export function makeCatalog(localIndex){
       UBCO: [...new Set(catalog.filter(c => c.campus === 'UBCO').map(c => c.subject))].sort()
     };
 
- return {catalog,catalogSubjects};
+ return {catalog,catalogSubjects,instructors};
 }
