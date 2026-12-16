@@ -99,6 +99,8 @@ for(const [label,width,height] of matrix){
    if(name==='grades'){
     assert.ok(await p.locator('#reportForm').evaluate(form=>form.getBoundingClientRect().bottom<=document.querySelector('.site-header').getBoundingClientRect().bottom+1),label+' course search outside header');
     if(width>=1280)assert.ok(await p.locator('#course-distribution').evaluate(panel=>panel.getBoundingClientRect().bottom<=innerHeight),label+' chart cut off');
+    if(width>=1280)assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1),label+' default Grades should fit without scrolling');
+    if(width>=360 && width<=430)assert.ok(await p.locator('#course-distribution .grade-distribution-svg').evaluate(svg=>svg.getBoundingClientRect().bottom<=innerHeight),label+' mobile grade bands cut off');
    }
    if(name==='grades'&&width<=700)assert.ok(await p.locator('.grade-svg-scroll').evaluate(e=>e.scrollWidth<=e.clientWidth+2),label+' incomplete mobile histogram');
    await p.screenshot({path:'preview-screenshots/matrix-'+label+'-'+name+'-'+theme+'.png',fullPage:false});

@@ -403,14 +403,6 @@ body[data-active-page=home] .home-page.is-active{max-width:710px;width:min(88%,7
  .rank-result strong{font-size:26px}
  .roster-table :is(td,th){padding-block:12px}
 }
-@media(min-width:821px) and (max-height:780px){
- #course-view{padding-top:10px}
- .trail{margin-bottom:8px}
- .grade-summary{margin-top:10px}
- #courseView .view-tabs{margin:8px 0 12px}
- #courseView #course-distribution{padding:12px 16px}
- #course-distribution .grade-grid{margin:8px 0 0}
-}
 @media(max-height:630px){
  .home-center{bottom:1dvh;gap:12px}
  .ridges{height:min(15dvh,18%)}
@@ -419,3 +411,56 @@ body[data-active-page=home] .home-page.is-active{max-width:710px;width:min(88%,7
  .ridges{display:none}
  .home-center{bottom:0}
 }
+
+/* Keep the first screen focused on the active task. Let extra content grow. */
+body:not([data-active-page=home]){display:flex;flex-direction:column;min-height:100dvh}
+body:not([data-active-page=home])>main{flex:1}
+body:not([data-active-page=home]) .site-footer{padding:6px 0;margin:0}
+main .shell.is-active:not(.home-page){min-height:0;padding-block:14px}
+main .shell.is-active :is(.section-header,.workspace-heading){margin-bottom:10px}
+main .shell.is-active :is(.section-header h2,.workspace-heading h1){font-size:25px!important;margin-block:0}
+#courseSaveMessage:empty{margin:0;min-height:0}
+#course-view{padding-block:9px 12px}
+.trail{margin-bottom:6px}
+#courseView .view-tabs{margin:6px 0 10px}
+#courseView .view-tabs a{padding-block:8px}
+#courseView #course-distribution{padding:10px 14px}
+#courseView #course-distribution h4{font-size:19px}
+#course-distribution .grade-grid{margin:6px 0 0}
+#course-distribution .grade-controls{gap:6px 12px}
+#course-distribution .rank-result strong{font-size:27px}
+#course-distribution .sample{font-size:13px}
+@media(min-width:701px){
+ #courseView .course-title-block strong{font-size:26px!important}
+ #courseView .course-title-block small{font-size:14px;margin:2px 0}
+ .grade-summary{margin-top:8px;font-size:13px}
+ .grade-summary b{font-size:22px}
+ .grade-summary>div:first-child b{font-size:31px}
+ #courseView .grade-summary .course-mini-trend{max-height:52px}
+ #courseView .roster-period{top:-49px}
+ #courseView .roster-table td{padding-block:9px}
+ #courseView .roster-table :is(td,.roster-link){font-size:15px}
+ #instructor-title,#instructor-report-heading{font-size:21px}
+}
+@media(min-width:821px) and (max-height:780px){
+ #courseView #course-distribution .grade-distribution-svg{max-height:clamp(208px,33dvh,254px)}
+}
+@media(max-width:700px){
+ #courseView .course-head{gap:3px 6px}
+ #courseView .course-title-block small{font-size:14px!important}
+ .grade-summary{grid-template-columns:1.15fr 1.15fr .85fr;margin-top:9px;font-size:12px}
+ .grade-summary>*+*{padding-left:6px}
+ .grade-summary b,.grade-summary>div:first-child b{font-size:21px}
+ #courseView #course-distribution{padding:9px}
+ #course-distribution .grade-grid{gap:6px}
+ #course-distribution .grade-controls{padding-bottom:6px}
+ #course-distribution .switcher{grid-column:1}
+ #course-distribution .switcher button{font-size:12px}
+ #course-distribution .rank-result{grid-area:1/2/4/3;align-self:center;gap:2px}
+ #course-distribution .rank-result strong{font-size:23px}
+ #course-distribution .grade-distribution-svg{max-height:246px}
+}
+#course-distribution .chart-point-detail:empty{display:none}
+#gpa-guide{margin-top:0}
+#gpa-guide .gpa-guide-card{padding:14px}
+#gpa-guide .gpa-table :is(td,th){padding-block:6px}
