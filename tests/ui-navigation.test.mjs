@@ -259,3 +259,27 @@ test('invalid direct course URLs display a not-found state, not a fabricated cou
   assert.doesNotMatch(html,/data-rank-mode="Percentile"/);
   assert.doesNotMatch(html,/grade-distribution-svg/);
 });
+
+test('course details distinguish an absent listing from an entry with no listed prerequisites', async()=>{
+  const open = async () => {
+    const state = await mount('/course','?campus=UBCO&subject=TEST&course=100');
+    state.get('calendarDialog').showModal = () => {};
+    state.get('courseInfo').listeners.get('click')();
+    return state;
+  };
+  const missing = await open();
+  assert.match(missing.get('calendarContent').innerHTML, /no matching Calendar entry/);
+  assert.doesNotMatch(missing.get('calendarContent').innerHTML, /None listed/);
+  try {
+    fixture.calendar = {title:'A & B', description:'<test>', credits:'3-6', unit:'Faculty of Arts'};
+    const state = await open();
+    assert.equal(state.get('courseCredits').textContent, '3-6 credits');
+    const details = state.get('calendarContent').innerHTML;
+    assert.match(details, /None listed in the course entry/);
+    assert.match(details, /okanagan\.calendar\.ubc\.ca\/course-descriptions\/subject\/testo/);
+    assert.match(details, /&lt;test&gt;/);
+    assert.match(details, /Faculty of Arts/);
+  } finally {
+    delete fixture.calendar;
+  }
+});

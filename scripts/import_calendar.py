@@ -134,26 +134,46 @@ def load(campus, subject=None):
     return result
 
 
+def separate_notes(row):
+    # Some subject pages append grading policy to the last requirement.
+    for key in ('prerequisites', 'corequisites', 'equivalents'):
+        value = row.get(key, '')
+        start = re.search(r'\bThis course is (?:not )?eligible for Credit/D/Fail', value)
+        if start:
+            row['notes'] = value[start.start():]
+            row[key] = value[:start.start()].strip()
+
+
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
     output = ROOT / 'data/calendar'
     output.mkdir(parents=True, exist_ok=True)
     metadata = {}
+    catalog = ROOT / 'data/catalog.json.gz'
+    history = set()
+    if catalog.is_file():
+        with gzip.open(catalog, 'rt') as stream:
+            history = {(c['campus'], c['subject'], c['course'])
+                       for c in json.load(stream)['catalog']}
     for campus in HOSTS:
         subjects = load(campus)
         if not subjects:
             continue
         total = 0
         found = 0
+        matches = 0
         with ThreadPoolExecutor(max_workers=3) as pool:
             for code, page in zip(subjects, pool.map(lambda s: load(campus, s), subjects)):
                 if not page:
                     continue
+                for row in page['courses'].values():
+                    separate_notes(row)
                 name = output / (campus + '-' + code + '.json.gz')
                 name.write_bytes(gzip.compress(json.dumps(page).encode()))
+                matches += sum((campus, code, num) in history for num in page['courses'])
                 total += len(page['courses'])
                 found += 1
-        metadata[campus] = dict(courses=total, subjects=found, listed=len(subjects))
+        metadata[campus] = dict(courses=total, subjects=found, listed=len(subjects), matched=matches)
         print('Calendar:', campus, metadata[campus], flush=True)
     (output / 'summary.json').write_text(json.dumps(metadata))
 

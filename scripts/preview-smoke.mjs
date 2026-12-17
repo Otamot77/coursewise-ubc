@@ -31,6 +31,14 @@ for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{wid
  await page.goto(base+'/');await page.fill('#homeCode','CPSC11');await page.locator('#homeMessage .course-suggestion').first().waitFor();await page.locator('#home-heading').click();assert.equal(await page.locator('#homeCode').getAttribute('aria-expanded'),'false');await page.fill('#homeCode','CPSC 110');await page.locator('#homeMessage .course-suggestion').first().waitFor();await page.locator('#homeCode').press('ArrowDown');assert.ok(await page.evaluate(()=>document.activeElement.classList.contains('course-suggestion')));await page.keyboard.press('Enter');await page.waitForURL('**/course?**');
  await page.locator('#course-distribution').waitFor();
  assert.equal(await page.locator('[data-course-view=grades]').getAttribute('aria-current'),'page');
+ await page.click('#courseInfo');
+ const details = page.locator('#calendarDialog');
+ assert.ok(await details.isVisible());
+ assert.match(await details.innerText(), /CPSC 110/);
+ assert.ok(await details.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await page.keyboard.press('Escape');
+ assert.ok(await details.isHidden());
+ assert.ok(await page.locator('#courseInfo').evaluate(el=>el===document.activeElement));
  await page.click('[data-course-view=instructors]');
  await page.locator('.roster-table').waitFor();assert.equal(await page.locator('.roster-table thead th').count(),6);assert.equal(await page.locator('.roster-link').count(),3);
  assert.equal(await page.locator('.roster-link').first().evaluate(e=>getComputedStyle(e).fontWeight),'400');

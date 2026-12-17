@@ -983,6 +983,48 @@ async function fetchDedicated(c) {
   } catch (err) { errors.set(key, err.message); }
   finally { loading.delete(key); renderDedicated(); }
 }
+function creditLabel(credits) {
+  return credits ? `${credits} ${credits==='1'?'credit':'credits'}` : '';
+}
+
+$('courseInfo').addEventListener('click', () => {
+  const c = detailedCourse;
+  const profile = profiles.get(courseKey(c));
+  const entry = profile.calendar ?? profile.relatedCalendar;
+  const reference = profile.relatedCalendar;
+  const notice = reference ? `<p class="calendar-note">UBC lists ${escapeHTML(c.subject)} ${escapeHTML(reference.number)}. Confirm credits and requirements for ${escapeHTML(courseLabel(c))} separately.</p>` : '';
+  const campus = c.campus === 'UBCO' ? 'okanagan' : 'vancouver';
+  const base = `https://${campus}.calendar.ubc.ca/course-descriptions/`;
+  const source = entry ? base+'subject/'+(c.subject+c.campus.at(-1)).toLowerCase() : base+'courses-subject';
+  $('calendarTitle').textContent = courseLabel(c) + ' · Course details';
+  const details = entry ? [
+    ['Prerequisites', entry.prerequisites || 'None listed in the course entry'],
+    ['Corequisites', entry.corequisites],
+    ['Credit exclusions', entry.exclusions],
+    ['Equivalents', entry.equivalents],
+    ['Offered by', entry.unit],
+    ['Description', entry.description],
+    ['Notes', entry.notes]
+  ] : [];
+  $('calendarContent').innerHTML = (entry ? `
+    <h3>${escapeHTML(entry.title)}</h3>${notice}
+    <p class="credit-label">${escapeHTML(creditLabel(entry.credits))}</p>
+    <dl>${details.filter(([,value])=>value).map(([label,value])=>
+      `<dt>${label}</dt><dd>${escapeHTML(value)}</dd>`).join('')}</dl>
+    <p class="calendar-note">Check program requirements and section restrictions before registering.</p>`
+    : '<p>Coursewise has historical grades for this course, but no matching Calendar entry is available. Check UBC for credits and prerequisites.</p>') +
+    `<div class="calendar-source"><a href="${source}" target="_blank" rel="noopener noreferrer">UBC Academic Calendar ↗</a>
+    ${entry?.checked ? `<span>Checked ${escapeHTML(entry.checked)}</span>` : ''}</div>`;
+  $('calendarDialog').showModal();
+});
+$('calendarDialog').addEventListener('click', event => {
+  const dialog = event.currentTarget;
+  if(event.target !== dialog) return;
+  const rect = dialog.getBoundingClientRect();
+  if(event.clientX < rect.left || event.clientX > rect.right ||
+     event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+});
+
 function renderDedicated() {
   if (page !== 'course' || !detailedCourse) return;
   const key = courseKey(detailedCourse), error = errors.get(key);
@@ -994,6 +1036,8 @@ function renderDedicated() {
     document.title = `${courseLabel(detailedCourse)} · Coursewise`;
     return;
   }
+  $('courseInfo').hidden=false;
+  $('courseCredits').textContent=creditLabel(profile.calendar?.credits);
   $('courseCampus').textContent=detailedCourse.campus==='UBCO'?'UBC Okanagan':'UBC Vancouver';
   $('courseViewStatus').hidden = true;
   $('courseView').innerHTML = renderCourse(detailedCourse, true);

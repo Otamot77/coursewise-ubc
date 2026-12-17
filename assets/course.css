@@ -464,3 +464,27 @@ main .shell.is-active :is(.section-header h2,.workspace-heading h1){font-size:25
 #gpa-guide{margin-top:0}
 #gpa-guide .gpa-guide-card{padding:14px}
 #gpa-guide .gpa-table :is(td,th){padding-block:6px}
+
+/* Calendar details share the existing breadcrumb line. */
+#courseInfo{display:inline-flex;align-items:center;gap:4px;margin:-7px 0 -7px auto;padding:7px 0;border:none;background:none;font:inherit;white-space:nowrap;color:var(--accent-strong);cursor:pointer}
+#courseInfo:hover{text-decoration:underline;text-underline-offset:3px}
+#courseCredits:not(:empty){color:var(--muted);margin-right:7px;padding-right:12px;border-right:1px solid var(--border)}
+#calendarDialog{box-sizing:border-box;width:min(490px,94vw);max-height:86dvh;padding:20px 22px;margin:auto;border-radius:14px;border:1px solid var(--border);color:var(--ink);background:var(--surface);font-size:14px;line-height:1.5;overflow-wrap:anywhere;overscroll-behavior:contain}
+#calendarDialog::backdrop{background:rgb(0 0 0/.52)}
+body:has(#calendarDialog[open]){overflow:hidden}
+#calendarDialog form{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:0;background:none}
+#calendarTitle{margin:0;color:var(--muted);font-size:14px;font-weight:500}
+#calendarDialog button{border:none;background:none;color:var(--ink);padding:0;width:36px;height:36px;margin:-6px -6px -6px 0;font-size:24px;cursor:pointer}
+#calendarDialog button:hover{background:var(--accent-soft)}
+#calendarContent h3{font-size:21px;letter-spacing:-.03em;line-height:1.25;margin:16px 0 5px}
+#calendarContent .credit-label{color:var(--accent-strong);font-weight:550;margin:0}
+#calendarContent dl{margin:16px 0;border-block:1px solid var(--border);padding:0 0 16px}
+#calendarContent dt{font-weight:600;margin:14px 0 2px}
+#calendarContent dd{margin:0}
+.calendar-note,.calendar-source{font-size:13px;color:var(--muted)}
+.calendar-source{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.calendar-source a{color:var(--accent-strong);font-weight:550}
+@media(max-width:420px){
+ #courseCredits{display:none}
+ #calendarDialog{padding:16px}
+}

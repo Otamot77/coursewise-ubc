@@ -25,16 +25,24 @@ let initialized=false, catalogInitialized=false, sharded=false, localCount=0;
 const shardCache=new Map();
 const dataRoot=path.join(root,'data');
 const readGzip=file=>JSON.parse(gunzipSync(readFileSync(file)));
-// Only read metadata for the requested campus and subject. Never infer that
-// a historical suffix or a similarly named course has the same prerequisites.
+// One small Calendar shard per subject. A related listing is for reference
+// only and must never be used for automatic eligibility or credit decisions.
 const calendarDir = path.join(dataRoot, 'calendar');
-function calendarEntry(campus, subject, course) {
+function calendarEntry(campus, subject, course, title) {
   const file = path.join(calendarDir, campus + '-' + subject + '.json.gz');
-  if (!existsSync(file)) return null;
+  const unavailable = {calendar:null};
+  if (!existsSync(file)) return unavailable;
   try {
     const {courses, unit, checked, url} = readGzip(file);
-    return courses[course] ? {...courses[course], unit, checked, url} : null;
-  } catch { return null; }
+    const faculty = unit.match(/(?:^|, )(Faculty of .+)$/)?.[1] ?? null;
+    const source = {unit, faculty, checked, url};
+    if (courses[course]) return {calendar:{...courses[course], ...source}};
+    const base = course.slice(0,3);
+    if (course.length === 4 && title && courses[base]?.title.toLowerCase() === title.toLowerCase()) {
+      return {calendar:null, relatedCalendar:{...courses[base], ...source, number:base}};
+    }
+  } catch { /* A damaged Calendar shard must not interrupt grade lookup. */ }
+  return unavailable;
 }
 function calendarSummary() {
   try { return JSON.parse(readFileSync(path.join(calendarDir, 'summary.json'), 'utf8')); }
@@ -181,7 +189,7 @@ const server = http.createServer(async (req, res) => {
     try {
       ensureData(res);
       const localProfile = getLocalProfile(`${campus}:${subject}:${course}`,res);
-      if (localProfile) return sendJSON(res, 200, { ...localProfile, calendar: calendarEntry(campus, subject, course),
+      if (localProfile) return sendJSON(res, 200, { ...localProfile, ...calendarEntry(campus, subject, course, localProfile.stats?.course_title),
         sources: { stats: 'local PAIR CSV', history: 'local PAIR CSV', teachingTeam: 'local PAIR CSV' },
         fetchedAt: localMetadata?.generatedAt ?? null },true);
       // A fabricated code must never fall through to an empty-looking course report.
@@ -189,7 +197,7 @@ const server = http.createServer(async (req, res) => {
       const cached = cache.get(key);
       if (cached && Date.now() - cached.time < TTL) return sendJSON(res, 200, cached.data);
       const data = await profile(campus, subject, course);
-      data.calendar = calendarEntry(campus, subject, course);
+      Object.assign(data, calendarEntry(campus, subject, course, data.stats?.course_title));
       if(data.stats==null && data.history==null && data.teachingTeam==null)return sendJSON(res,404,{error:'No historical course record found.'});
       if (data.sources.stats !== 'error') { if(cache.size>=256)cache.delete(cache.keys().next().value);cache.set(key, { time: Date.now(), data }); }
       return sendJSON(res, 200, data);
