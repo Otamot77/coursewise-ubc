@@ -25,6 +25,21 @@ let initialized=false, catalogInitialized=false, sharded=false, localCount=0;
 const shardCache=new Map();
 const dataRoot=path.join(root,'data');
 const readGzip=file=>JSON.parse(gunzipSync(readFileSync(file)));
+// Only read metadata for the requested campus and subject. Never infer that
+// a historical suffix or a similarly named course has the same prerequisites.
+const calendarDir = path.join(dataRoot, 'calendar');
+function calendarEntry(campus, subject, course) {
+  const file = path.join(calendarDir, campus + '-' + subject + '.json.gz');
+  if (!existsSync(file)) return null;
+  try {
+    const {courses, unit, checked, url} = readGzip(file);
+    return courses[course] ? {...courses[course], unit, checked, url} : null;
+  } catch { return null; }
+}
+function calendarSummary() {
+  try { return JSON.parse(readFileSync(path.join(calendarDir, 'summary.json'), 'utf8')); }
+  catch { return {}; }
+}
 function addTiming(res,name,started){
  const timing=res?.getHeader('Server-Timing');
  res?.setHeader('Server-Timing',(timing?timing+', ':'')+name+';dur='+ (performance.now()-started).toFixed(1));
@@ -166,7 +181,7 @@ const server = http.createServer(async (req, res) => {
     try {
       ensureData(res);
       const localProfile = getLocalProfile(`${campus}:${subject}:${course}`,res);
-      if (localProfile) return sendJSON(res, 200, { ...localProfile,
+      if (localProfile) return sendJSON(res, 200, { ...localProfile, calendar: calendarEntry(campus, subject, course),
         sources: { stats: 'local PAIR CSV', history: 'local PAIR CSV', teachingTeam: 'local PAIR CSV' },
         fetchedAt: localMetadata?.generatedAt ?? null },true);
       // A fabricated code must never fall through to an empty-looking course report.
@@ -174,6 +189,7 @@ const server = http.createServer(async (req, res) => {
       const cached = cache.get(key);
       if (cached && Date.now() - cached.time < TTL) return sendJSON(res, 200, cached.data);
       const data = await profile(campus, subject, course);
+      data.calendar = calendarEntry(campus, subject, course);
       if(data.stats==null && data.history==null && data.teachingTeam==null)return sendJSON(res,404,{error:'No historical course record found.'});
       if (data.sources.stats !== 'error') { if(cache.size>=256)cache.delete(cache.keys().next().value);cache.set(key, { time: Date.now(), data }); }
       return sendJSON(res, 200, data);
@@ -222,7 +238,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/health') { ensureData(res); return sendJSON(res, 200, {
     ok: true, source: localCount ? 'Local UBC PAIR CSV + API fallback' : 'UBCGrades API',
-    indexedCourses: localCount,
+    indexedCourses: localCount, calendar: calendarSummary(),
     coursesWithPublishedAverages: localMetadata?.coursesWithAnyPublishedAverage ?? null,
     latestDataset: localCoverage?.sessions?.reduce((latest, item) => latest > item.yearsession ? latest : item.yearsession, '') ?? null,
     mode: localCount ? 'local-first' : 'live'

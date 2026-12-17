@@ -6,7 +6,7 @@
   "cleanUrls": true,
   "functions": {
     "api/dispatch.mjs": {
-      "includeFiles": "data/{metadata.json,coverage.json,shard-manifest.json,catalog.json.gz,shards/*.json.gz}"
+      "includeFiles": "data/{metadata.json,coverage.json,shard-manifest.json,catalog.json.gz,calendar/*.json.gz,calendar/summary.json,shards/*.json.gz}"
     }
   },
   "rewrites": [

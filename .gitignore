@@ -18,3 +18,4 @@ preview-screenshots/
 /data/catalog.json.gz
 
 /public/*.html
+/data/calendar/

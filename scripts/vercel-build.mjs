@@ -95,3 +95,10 @@ if(dataReady()){
   console.log('Generated '+SHARDS+' private course shards and precomputed catalog for '+keys.length+' profiles.');
  }else console.log('Reusing verified course shard build.');
 }
+
+// Optional academic metadata is isolated from the historical grade build.
+if (process.env.COURSEWISE_IMPORT_CALENDAR === '1' ||
+    (process.env.VERCEL === '1' && process.env.COURSEWISE_IMPORT_CALENDAR !== '0')) {
+ const result = spawnSync('python3', ['scripts/import_calendar.py'], {cwd:root, stdio:'inherit', timeout:240000});
+ if (result.status !== 0) console.warn('Calendar refresh incomplete. Grade reports remain available.',result.error?.message);
+}
