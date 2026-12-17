@@ -154,6 +154,9 @@ test('data source and footer distinguish UBC publication from community archive'
   assert.match(html,/cio.ubc.ca\/grade-distribution-report/);
   assert.match(html,/github.com\/DonneyF\/ubc-pair-grade-data/);
   assert.match(html,/UBCGrades API/);
+  const footer = html.match(/<footer class="site-footer">[\s\S]*?<\/footer>/)?.[0] ?? '';
+  assert.ok(footer.includes('href="https://github.com/Otamot77/coursewise-ubc"'));
+  assert.doesNotMatch(footer,/DonneyF/);
 });
 
 test('each route renders its own view immediately, without flashing the home page', async () => {
