@@ -39,6 +39,17 @@ for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{wid
  await page.keyboard.press('Escape');
  assert.ok(await details.isHidden());
  assert.ok(await page.locator('#courseInfo').evaluate(el=>el===document.activeElement));
+ // Submitting a visible exact suggestion must reuse the completed search.
+ await page.goto(base+'/');
+ let searches=0;
+ const countSearch=request=>{if(request.url().includes('/api/course-search?'))searches++};
+ page.on('request',countSearch);
+ await page.fill('#homeCode','CPSC 110');
+ await page.locator('#homeMessage .course-suggestion').first().waitFor();
+ await page.press('#homeCode','Enter');
+ await page.locator('#course-distribution').waitFor();
+ page.off('request',countSearch);
+ assert.equal(searches,1,'Enter repeated the exact lookup');
  await page.click('[data-course-view=instructors]');
  await page.locator('.roster-table').waitFor();assert.equal(await page.locator('.roster-table thead th').count(),6);assert.equal(await page.locator('.roster-link').count(),3);
  assert.equal(await page.locator('.roster-link').first().evaluate(e=>getComputedStyle(e).fontWeight),'400');

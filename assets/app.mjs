@@ -1233,12 +1233,14 @@ $('courseView').addEventListener('click',e=>{
   const related=e.target.closest('[data-related]')?.dataset.related;
   if(related){const parsed=parseSchedule(related,detailedCourse?.campus||'UBCV');if(parsed.length)window.location.assign(courseUrl(parsed[0]));}
 });
-const gpaBands=$('letterGradeTable');
-gpaBands.innerHTML=GRADE_BANDS.slice().reverse().map(b=>`<tr><td>${escapeHTML(b.label)}</td><td>${escapeHTML(b.range)}</td></tr>`).join('');
-$('gpaLookup').innerHTML=[...Array(41)].map((_,i)=>{
-  const percent=90-i, equiv=gpaEquivalency(percent);
-  return `<tr><td>${percent===90?'90–100':percent}%</td><td>${equiv.gpa.toFixed(2)}</td><td>${escapeHTML(equiv.letter)}</td></tr>`;
-}).join('')+ '<tr><td>0–49%</td><td>Not specified in UBC table</td><td>F</td></tr>';
+if (page === 'gpa') {
+  const gpaBands=$('letterGradeTable');
+  gpaBands.innerHTML=GRADE_BANDS.slice().reverse().map(b=>`<tr><td>${escapeHTML(b.label)}</td><td>${escapeHTML(b.range)}</td></tr>`).join('');
+  $('gpaLookup').innerHTML=[...Array(41)].map((_,i)=>{
+    const percent=90-i, equiv=gpaEquivalency(percent);
+    return `<tr><td>${percent===90?'90–100':percent}%</td><td>${equiv.gpa.toFixed(2)}</td><td>${escapeHTML(equiv.letter)}</td></tr>`;
+  }).join('')+ '<tr><td>0–49%</td><td>Not specified in UBC table</td><td>F</td></tr>';
+}
 
 if (page === 'explore') {
   const fields={campus:'browseCampus',subjectPrefix:'browseSubject',level:'browseLevel',q:'browseSearch',sort:'browseSort',min85:'browseMin85',maxRange:'browseMaxRange'};
@@ -1308,8 +1310,8 @@ for(const menu of menus){menu.addEventListener('click',e=>{if(e.target.closest('
 
 function setupCourseAutocomplete(formId,inputId,campusId,messageId){
  const form=$(formId),input=$(inputId),campus=$(campusId),panel=$(messageId);
- let epoch=0,timer,controller,rows=[],index=-1;
- function close(){epoch++;clearTimeout(timer);controller?.abort();rows=[];index=-1;panel.innerHTML='';panel.classList.remove('error','search-popup');input.setAttribute('aria-expanded','false')}
+ let epoch=0,timer,controller,rows=[],index=-1,lookup=null;
+ function close(){epoch++;clearTimeout(timer);controller?.abort();lookup=null;rows=[];index=-1;panel.innerHTML='';panel.classList.remove('error','search-popup');input.setAttribute('aria-expanded','false')}
  function links(){return [...panel.querySelectorAll('.course-suggestion')]}
  function focusResult(i){const a=links();if(!a.length)return;index=(i+a.length)%a.length;a[index].focus()}
  function render(list,heading,footer=''){
@@ -1318,20 +1320,30 @@ function setupCourseAutocomplete(formId,inputId,campusId,messageId){
    input.setAttribute('aria-expanded','true');
  }
  async function query(submit=false){
-   clearTimeout(timer);controller?.abort();const request=++epoch;
+   clearTimeout(timer);
+   const request=++epoch;
    const raw=input.value.trim(),camp=campus.value;
    if(raw.length<2){close();return}
-   controller=new AbortController();
    try{
-    const response=await fetch('/api/course-search?'+new URLSearchParams({campus:camp,q:raw,mode:'autocomplete'}),{signal:controller.signal});const result=await response.json();
+    // Enter can arrive during autocomplete or just after the results appear.
+    // Reuse that exact lookup while this popup is open, including in-flight work.
+    const url='/api/course-search?'+new URLSearchParams({campus:camp,q:raw,mode:'autocomplete'});
+    if(lookup?.url!==url){
+      controller?.abort();
+      controller=new AbortController();
+      lookup={url,promise:fetch(url,{signal:controller.signal}).then(response=>{
+        if(!response.ok)throw Error('Search unavailable');
+        return response.json();
+      })};
+    }
+    const result=await lookup.promise;
     if(request!==epoch)return;
-    if(!response.ok)throw Error(result.error||'Search unavailable');
     const found=result.found&&result.course;const list=[...(found?[result.course]:[]),...(result.people||[]),...(result.suggestions||[])].slice(0,8);
     if(submit&&found){recordUsage('search_success');window.location.assign(courseUrl(result.course));return}
     const more=`<a class="search-all" href="/explore?${new URLSearchParams({q:raw,campus:camp})}">Browse all matching courses →</a>`;
     render(list,result.people?.length?'Instructors and courses':list.length?(result.matchKind==='similar'||(submit&&!found&&!result.matchKind)?'Course not found · Did you mean:':'Matching courses'):'No matching course found',more);
     if(submit&&!found)recordUsage('search_no_match');
-   }catch(err){if(request!==epoch||err.name==='AbortError')return;render([],'Search temporarily unavailable','<span class="search-all">Try again or browse courses.</span>')}
+   }catch(err){if(request!==epoch||err.name==='AbortError')return;lookup=null;render([],'Search temporarily unavailable','<span class="search-all">Try again or browse courses.</span>')}
  }
  function queue(){close();if(input.value.trim().length>=2){timer=setTimeout(()=>query(),110)}}
  input.addEventListener('input',queue);input.addEventListener('focus',()=>{if(input.value.trim().length>=2&&!rows.length)queue()});
@@ -1534,11 +1546,16 @@ function renderCompleted(){
 }
 
 function updateQuickGpa(){const el=$('quickGpa'),v=el.value.trim()===''?null:Number(el.value);const res=v!==null&&v>=0&&v<=100?gpaEquivalency(v):null;$('quickGpaResult').textContent=res?res.letter+' · '+(res.gpa==null?'GPA not specified':fmtGpa(v)+' / 4.33 GPA'):'Enter a percentage from 0 to 100'}
-$('quickGpa').addEventListener('input',updateQuickGpa);updateQuickGpa();
+if (page === 'gpa') {
+  $('quickGpa').addEventListener('input',updateQuickGpa);
+  updateQuickGpa();
+}
 // Initialize after module setup is complete; especially important when a
 // student returns to a saved course lineup after viewing a full report.
-render();
-if (page === 'classes') refreshAll();
+if (page === 'classes') {
+  render();
+  refreshAll();
+}
 
 // The two decorative silhouettes use the same coordinates as the 887 × 198
 // reference. Resample the contours so the bars stay narrow at every width.

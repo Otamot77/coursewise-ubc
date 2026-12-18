@@ -5,6 +5,7 @@ import { createWriteStream } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { SHARDS, shardFor, makeCatalog, CATALOG_VERSION } from '../data-index.mjs';
+import { buildClient } from './build-client.mjs';
 import { INITIAL_ROUTES, renderInitialPage } from '../page-shell.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -70,7 +71,7 @@ for(const file of publicFiles){
  await mkdir(path.dirname(dest),{recursive:true});
  await copyFile(path.join(root,file),dest);
 }
-const shell=await readFile(path.join(root,'index.html'),'utf8');
+const shell=await buildClient(root,await readFile(path.join(root,'index.html'),'utf8'));
 for(const route of Object.keys(INITIAL_ROUTES)){
  const name=route==='/'?'index.html':route.slice(1)+'.html';
  await writeFile(path.join(root,'public',name),renderInitialPage(shell,route));
@@ -83,13 +84,15 @@ if(dataReady()){
  const dir=path.join(root,'data'),archive=await readFile(path.join(dir,'course-index.json.gz'));
  const digest=createHash('sha256').update(archive).digest('hex'),manifestFile=path.join(dir,'shard-manifest.json');
  let current;try{current=JSON.parse(await readFile(manifestFile,'utf8'))}catch{}
- if(current?.digest!==digest||current?.version!==1||current?.catalogVersion!==CATALOG_VERSION||current?.shards!==SHARDS||!existsSync(path.join(dir,'catalog.json.gz'))||!Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dir,'shards',i+'.json.gz'))).every(Boolean)){
+ if(current?.digest!==digest||current?.version!==1||current?.catalogVersion!==CATALOG_VERSION||current?.shards!==SHARDS||!existsSync(path.join(dir,'catalog.json.gz'))||!existsSync(path.join(dir,'instructors.json.gz'))||!Array.from({length:SHARDS},(_,i)=>existsSync(path.join(dir,'shards',i+'.json.gz'))).every(Boolean)){
   const data=JSON.parse(gunzipSync(archive)),groups=Array.from({length:SHARDS},()=>Object.create(null));
   const keys=Object.keys(data);
   for(const key of keys)groups[shardFor(key)][key]=data[key];
   await mkdir(path.join(dir,'shards'),{recursive:true});
   const packed=value=>gzipSync(JSON.stringify(value),{level:6});
-  await writeFile(path.join(dir,'catalog.json.gz'),packed(makeCatalog(data)));
+  const {instructors, ...listing}=makeCatalog(data);
+  await writeFile(path.join(dir,'catalog.json.gz'),packed(listing));
+  await writeFile(path.join(dir,'instructors.json.gz'),packed(instructors));
   for(let i=0;i<SHARDS;i++)await writeFile(path.join(dir,'shards',i+'.json.gz'),packed(groups[i]));
   await writeFile(manifestFile,JSON.stringify({version:1,catalogVersion:CATALOG_VERSION,shards:SHARDS,count:keys.length,digest}));
   console.log('Generated '+SHARDS+' private course shards and precomputed catalog for '+keys.length+' profiles.');

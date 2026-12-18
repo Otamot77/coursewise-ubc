@@ -86,6 +86,14 @@ function ensureCatalog(res){
  instructorIndex=built.instructors;catalog=built.catalog;catalogSubjects=built.catalogSubjects;
  catalogInitialized=true;addTiming(res,'catalog',started);
 }
+function getInstructorIndex(res){
+ if(!instructorIndex){
+   const started=performance.now();
+   instructorIndex=readGzip(path.join(dataRoot,'instructors.json.gz'));
+   addTiming(res,'instructors',started);
+ }
+ return instructorIndex;
+}
 function getLocalProfile(key,res){
  if(!sharded)return localIndex?.[key];
  const id=shardFor(key);
@@ -171,7 +179,7 @@ const server = http.createServer(async (req, res) => {
     const query=q.trim().toLowerCase();
     if(!result.found && query.length>=3 && !/\d/.test(query)){
       const people=[];
-      for(const [name,index] of instructorIndex?.[campus] || []){
+      for(const [name,index] of getInstructorIndex(res)[campus] || []){
         if(!name.toLowerCase().includes(query))continue;
         const {subject,course,latest}=catalog[index];
         people.push({campus,subject,course,latest,instructor:name});
